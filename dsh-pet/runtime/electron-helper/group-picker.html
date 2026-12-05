@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN" data-dsh-theme="system">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="stylesheet" href="./group-overlay.css" />
+  </head>
+  <body class="group-picker-page">
+    <div class="group-hint" role="status">
+      <div class="group-hint__eyebrow">
+        <span class="group-hint__dot"></span>
+        虚拟中心 · 手动选点
+      </div>
+      <p class="group-hint__title">在任意屏幕选择新的聚集中心</p>
+      <p class="group-hint__text">移动光标并单击目标位置即可应用。</p>
+      <div class="group-hint__keys">
+        <span class="group-key"><b>单击</b> 确认位置</span>
+        <span class="group-key"><b>Esc</b> 取消选点</span>
+      </div>
+    </div>
+    <div class="group-picker-cursor" id="cursor" aria-hidden="true">
+      <img src="./group-center-cursor.svg" alt="" />
+    </div>
+    <script>
+      const params = new URLSearchParams(location.search);
+      const requestedTheme = params.get('theme');
+      if (requestedTheme === 'light' || requestedTheme === 'dark') {
+        document.documentElement.dataset.dshTheme = requestedTheme;
+      }
+      const requestedFontStack = params.get('fontStack');
+      if (requestedFontStack) {
+        document.documentElement.style.setProperty('--group-font', requestedFontStack);
+      }
+
+      const cursor = document.getElementById('cursor');
+      let cursorVisible = false;
+      const hideCursor = () => {
+        cursorVisible = false;
+        cursor.style.display = 'none';
+      };
+      window.groupPicker.onHideCursor(hideCursor);
+      window.addEventListener('mousemove', (event) => {
+        if (!cursorVisible) window.groupPicker.hovered();
+        cursorVisible = true;
+        cursor.style.display = 'block';
+        cursor.style.transform = `translate3d(${event.clientX}px, ${event.clientY}px, 0) translate(-50%, -50%)`;
+      });
+      window.addEventListener('mouseleave', () => {
+        hideCursor();
+      });
+      window.addEventListener('click', (event) => {
+        window.groupPicker.choose(event.clientX, event.clientY);
+      });
+      window.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') window.groupPicker.cancel();
+      });
+    </script>
+  </body>
+</html>

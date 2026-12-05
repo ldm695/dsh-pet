@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="stylesheet" href="./group-center-marker.css" />
+  </head>
+  <body>
+    <div class="shade" aria-hidden="true"></div>
+    <img src="./group-center-cursor.svg" alt="" />
+    <script>
+      const query = new URLSearchParams(location.search);
+      document.documentElement.style.setProperty('--center-x', `${Number(query.get('x'))}px`);
+      document.documentElement.style.setProperty('--center-y', `${Number(query.get('y'))}px`);
+    </script>
+  </body>
+</html>

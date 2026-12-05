@@ -1,0 +1,43 @@
+appId: cloud.pc2005.dsh-pet.ldm
+productName: DSH Pet
+executableName: DSH Pet
+copyright: dsh-pet contributors
+
+directories:
+  output: dist-app/public
+  buildResources: build-resources
+
+extraMetadata:
+  main: lib/app.js
+
+files:
+  - lib/**
+  - runtime/**
+  - build/editions/public/**
+  - assets/webm/**
+  - assets/fonts/**
+  - assets/pic/**
+  - assets/memes/**
+  - assets/sound/**
+  - assets/config.jsonc
+  - assets/logo.png
+  - package.json
+  - '!node_modules/**'
+  - from: dist-app/.koffi-stage/js
+    to: node_modules/koffi
+
+extraResources:
+  - from: dist-app/.koffi-stage/native
+    to: koffi
+
+asar: true
+npmRebuild: false
+electronVersion: 43.3.0
+
+win:
+  icon: build/editions/public/icon.ico
+  artifactName: DSH-Pet-${version}-win-${arch}.${ext}
+  target:
+    - dir
+    - zip
+    - portable

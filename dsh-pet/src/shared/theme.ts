@@ -1,0 +1,11 @@
+/**
+ * DSH Pet 浮层的浅色/深色设计令牌。所有桌面与浏览器共享浮层使用同一套变量。
+ * @module dsh-pet/src/shared/theme
+ */
+export const THEME_CSS = `
+:root{color-scheme:light;--dsh-ui-surface:rgba(255,255,255,.97);--dsh-ui-surface-raised:rgba(255,255,255,.99);--dsh-ui-text:#24272b;--dsh-ui-muted:#6b727a;--dsh-ui-border:rgba(0,0,0,.14);--dsh-ui-shadow:0 10px 32px rgba(0,0,0,.22);--dsh-ui-hover:rgba(43,99,255,.14);--dsh-ui-scrollbar:rgba(0,0,0,.22);--dsh-ui-thumb:rgba(0,0,0,.16)}
+:root[data-dsh-theme="dark"]{color-scheme:dark;--dsh-ui-surface:rgba(37,39,43,.98);--dsh-ui-surface-raised:rgba(46,49,54,.99);--dsh-ui-text:#f1f2f4;--dsh-ui-muted:#a5abb4;--dsh-ui-border:rgba(255,255,255,.16);--dsh-ui-shadow:0 10px 32px rgba(0,0,0,.5);--dsh-ui-hover:rgba(122,167,255,.2);--dsh-ui-scrollbar:rgba(255,255,255,.24);--dsh-ui-thumb:rgba(255,255,255,.2)}
+@media(prefers-color-scheme:dark){:root[data-dsh-theme="system"]{color-scheme:dark;--dsh-ui-surface:rgba(37,39,43,.98);--dsh-ui-surface-raised:rgba(46,49,54,.99);--dsh-ui-text:#f1f2f4;--dsh-ui-muted:#a5abb4;--dsh-ui-border:rgba(255,255,255,.16);--dsh-ui-shadow:0 10px 32px rgba(0,0,0,.5);--dsh-ui-hover:rgba(122,167,255,.2);--dsh-ui-scrollbar:rgba(255,255,255,.24);--dsh-ui-thumb:rgba(255,255,255,.2)}}
+[data-dsh-theme="dark"] .dsh-pet-bubble .pet-bub-title,[data-dsh-theme="dark"] .pet-bubble .pet-bub-title,[data-dsh-theme="dark"] .dsh-pet-bubble .pet-bub-sub,[data-dsh-theme="dark"] .pet-bubble .pet-bub-sub,[data-dsh-theme="dark"] .dsh-pet-bubble .pet-bub-usage-title,[data-dsh-theme="dark"] .pet-bubble .pet-bub-usage-title,[data-dsh-theme="dark"] .dsh-pet-bubble .pet-bub-usage-period,[data-dsh-theme="dark"] .pet-bubble .pet-bub-usage-period{color:var(--dsh-ui-muted)}
+@media(prefers-color-scheme:dark){[data-dsh-theme="system"] .dsh-pet-bubble .pet-bub-title,[data-dsh-theme="system"] .pet-bubble .pet-bub-title,[data-dsh-theme="system"] .dsh-pet-bubble .pet-bub-sub,[data-dsh-theme="system"] .pet-bubble .pet-bub-sub,[data-dsh-theme="system"] .dsh-pet-bubble .pet-bub-usage-title,[data-dsh-theme="system"] .pet-bubble .pet-bub-usage-title,[data-dsh-theme="system"] .dsh-pet-bubble .pet-bub-usage-period,[data-dsh-theme="system"] .pet-bubble .pet-bub-usage-period{color:var(--dsh-ui-muted)}}
+`;
