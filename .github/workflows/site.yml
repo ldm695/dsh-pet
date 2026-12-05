@@ -8,7 +8,10 @@ on:
   # 支持在 Actions 页面手动触发
   workflow_dispatch:
   push:
-    # 改动本文件或站点源码时立刻部署一次，便于验证
+    # 仅跟踪 main，避免发布版本标签时触发站点工作流。
+    branches:
+      - main
+    # 改动本文件或站点源码时立刻部署一次，便于验证。
     paths:
       - ".github/workflows/site.yml"
       - "site/**"
@@ -37,7 +40,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p _site
-          python3 site/fetch_metrics.py --out _site/data.js
+          python3 site/fetch_metrics.py --repo "$GITHUB_REPOSITORY" --out _site/data.js
 
       - name: 组装站点
         run: |
