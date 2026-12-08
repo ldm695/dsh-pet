@@ -1,5 +1,6 @@
 'use strict';
 
+const fs = require('node:fs');
 const path = require('node:path');
 const { BrowserWindow } = require('electron');
 const { fetchStandaloneAiReady } = require('./standalone-ai-readiness.js');
@@ -9,7 +10,14 @@ const { liveSenderWindow } = require('./ipc-sender-window.js');
 function appIconPath() {
   const iconPath =
     process.env.DSH_PET_APP_ICON || path.join(__dirname, '..', '..', 'build', 'editions', 'public', 'icon.png');
-  return process.platform === 'win32' ? iconPath.replace(/\.png$/i, '.ico') : iconPath;
+  if (process.platform !== 'win32') return iconPath;
+
+  // 插件包传入 assets/logo.png，但 Windows 标题栏应使用包内专用 tray.ico；无效路径会回退为 Electron 原子图标。
+  const trayIconPath = path.join(path.dirname(iconPath), 'tray.ico');
+  if (fs.existsSync(trayIconPath)) return trayIconPath;
+
+  const icoPath = iconPath.replace(/\.png$/i, '.ico');
+  return fs.existsSync(icoPath) ? icoPath : iconPath;
 }
 
 function createStandaloneSettingsWindowController({

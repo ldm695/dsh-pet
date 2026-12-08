@@ -85,11 +85,11 @@ const standaloneOutput = join(root, 'dist-app', 'standalone', 'public');
 console.log('[dist] edition:       public (DSH Pet)');
 console.log(`[dist] config:        ${config}`);
 console.log(`[dist] target:        ${target ?? '(配置默认)'}`);
-const stageDir = join(root, 'dist-app', 'standalone', '.koffi-stage');
+const stageDir = join(root, 'dist-app', '.koffi-stage');
 
 /**
  * 打包期剥离了 node_modules，但 Windows 全屏/最大化避让检测依赖原生模块 koffi。
- * 将 koffi 最小运行时（4 个 JS 文件 + 当前平台原生 koffi.node）暂存到 dist-app/standalone/.koffi-stage，
+ * 将 koffi 最小运行时（4 个 JS 文件 + 当前平台原生 koffi.node）暂存到 dist-app/.koffi-stage，
  * 由 electron-builder 分别打进 app.asar/node_modules/koffi 与 resources/koffi/<platform>_<arch>/。
  */
 function stageKoffiRuntime() {
