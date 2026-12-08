@@ -35,6 +35,20 @@ export const FONT_PRESETS: FontPreset[] = [
 export const FONT_SIZE_MIN = 4;
 export const FONT_SIZE_MAX = 200;
 
+/** 字体配置共同的 family/size 校验；消费端各自继续校验自己的布尔字段契约。 */
+export function fontFamilyAndSizeValid(value: unknown): boolean {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const font = value as Record<string, unknown>;
+  const size = Number(font.size);
+  return (
+    typeof font.family === 'string' &&
+    FONT_PRESETS.some((preset) => preset.id === font.family) &&
+    Number.isFinite(size) &&
+    size >= FONT_SIZE_MIN &&
+    size <= FONT_SIZE_MAX
+  );
+}
+
 /** font 段默认值（与内置 config.jsonc 的 font 段一致）：462 宽宠物的气泡 21px，且随宠物大小缩放。
  *  不含 font 字段的配置因此仍按既有观感渲染。 */
 export const DEFAULT_FONT: FontConfig = {

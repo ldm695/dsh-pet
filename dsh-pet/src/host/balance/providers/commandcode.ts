@@ -8,7 +8,8 @@
  *
  * @module dsh-pet/src/host/balance/providers/commandcode
  */
-import { fetchWithRetry, looseNum, num, obj, queryString, readWindow } from '../internal.ts';
+import { recordOf as obj } from '../../response-fields.ts';
+import { fetchWithRetry, looseNum, num } from '../internal.ts';
 import type { BalanceProvider, BalanceSuccess, BalanceUsage, WindowsUsage } from '../types.ts';
 
 /** 控制面基址（/alpha/* 固定在根域名）。 */
@@ -16,6 +17,36 @@ const API_BASE = 'https://api.commandcode.ai';
 
 /** 滚动窗的展示名：本服务商的 5h 窗口即 windowLimits.fiveHour。 */
 const ROLLING_LABEL = '5h';
+
+/** 拼 Command Code 查询串：跳过未定义参数（如取不到的 orgId 不硬塞空值）。 */
+function queryString(params: Record<string, string | undefined>): string {
+  const pairs = Object.entries(params).filter(([, value]) => value !== undefined) as [string, string][];
+  return pairs.length > 0 ? '?' + pairs.map(([key, value]) => key + '=' + encodeURIComponent(value)).join('&') : '';
+}
+
+/** Command Code 的限额窗口形态；响应不认识时按该窗口不存在处理。 */
+function readWindow(value: unknown): { percent: number; capUsd: number; resetsAt?: string } | undefined {
+  const window = obj(value);
+  if (!window) return undefined;
+  const used = looseNum(window.used);
+  const cap = looseNum(window.cap);
+  if (used === undefined || cap === undefined || cap <= 0) return undefined;
+  return {
+    percent: Math.max(0, (used / cap) * 100),
+    capUsd: cap,
+    resetsAt: resetTime(window.resetAt),
+  };
+}
+
+/** resetAt 字符串原样保留，数字按秒/毫秒识别；0 是空闲窗口占位，不是 1970 年。 */
+function resetTime(value: unknown): string | undefined {
+  if (typeof value === 'string') return value.length > 0 ? value : undefined;
+  const n = looseNum(value);
+  if (n === undefined || n <= 0) return undefined;
+  const ms = n < 1_000_000_000_000 ? n * 1000 : n;
+  const date = new Date(ms);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}
 
 /** 抓一次 JSON，HTTP 非 2xx 抛错；label 是接口路径，只用于错误信息。 */
 async function fetchJson(url: string, key: string, label: string): Promise<unknown> {

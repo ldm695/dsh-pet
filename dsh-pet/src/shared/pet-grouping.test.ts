@@ -11,6 +11,7 @@ import {
   chooseBalancedGroupCandidate,
   groupingHeadings,
   groupCenterWithinArea,
+  isGroupingMovementAllowed,
   groupArtworkOverlapRatio,
   groupingTopologySignature,
   movingGroupCenter,
@@ -25,6 +26,17 @@ const peers: GroupPoint[] = [
   { x: 500, y: 300, size: 100 },
   { x: 900, y: 500, size: 120 },
 ];
+
+test('聚集移动基础限制按 Web 与桌面分别读取固定和横向配置', () => {
+  assert.equal(isGroupingMovementAllowed({}, 'web'), true);
+  assert.equal(isGroupingMovementAllowed({}, 'desktop'), true);
+  assert.equal(isGroupingMovementAllowed({ webFixedEnabled: true }, 'web'), false);
+  assert.equal(isGroupingMovementAllowed({ webHorizontalOnly: true }, 'web'), false);
+  assert.equal(isGroupingMovementAllowed({ desktopFixedEnabled: true }, 'desktop'), false);
+  assert.equal(isGroupingMovementAllowed({ desktopHorizontalOnly: true }, 'desktop'), false);
+  assert.equal(isGroupingMovementAllowed({ webFixedEnabled: true }, 'desktop'), true);
+  assert.equal(isGroupingMovementAllowed({ desktopFixedEnabled: true }, 'web'), true);
+});
 
 describe('movingGroupCenter', () => {
   test('默认一小时时间片保持同一虚拟中心', () => {

@@ -9,15 +9,10 @@
 
 import { pathToFileURL } from 'node:url';
 import { ROUTE_SEGMENT } from '../shared/constants.ts';
+import { STANDALONE_AI_API_PATHS, STANDALONE_AI_PATHS } from '../standalone/ai-route-paths.ts';
 
 /** 设置页中需要能力令牌的同源接口；静态资源仍保持公开只读。 */
-const STANDALONE_SETTINGS_API_PATHS = new Set([
-  '/standalone-ai/settings',
-  '/standalone-ai/status',
-  '/standalone-ai/test',
-  '/standalone-ai/models',
-  '/standalone-ai/balance',
-]);
+const standaloneSettingsApiPaths = new Set<string>(STANDALONE_AI_API_PATHS);
 
 /** 一次出站请求的最小形态：只声明注入凭证需要读的字段。 */
 interface RequestDetails {
@@ -62,14 +57,14 @@ export function installDesktopAuth(session: DesktopSession, origin: string, rend
       const frame = details.frame;
       const page = frame ? new URL(frame.url) : undefined;
       const standaloneSettingsPage =
-        frame?.parent === null && page?.origin === origin && page.pathname === '/standalone-ai/';
+        frame?.parent === null && page?.origin === origin && page.pathname === STANDALONE_AI_PATHS.page;
       const localPetRenderer =
         frame?.parent === null &&
         page?.protocol === 'file:' &&
         page.origin === 'null' &&
         page.href.split(/[?#]/, 1)[0] === renderer;
       const pluginApi = target.pathname.startsWith(ROUTE_SEGMENT + '/') && (localPetRenderer || standaloneSettingsPage);
-      const standaloneSettingsApi = STANDALONE_SETTINGS_API_PATHS.has(target.pathname) && standaloneSettingsPage;
+      const standaloneSettingsApi = standaloneSettingsApiPaths.has(target.pathname) && standaloneSettingsPage;
       const shouldInject = target.origin === origin && (pluginApi || standaloneSettingsApi);
       if (shouldInject) {
         headers['X-DSH-Pet-Token'] = token;

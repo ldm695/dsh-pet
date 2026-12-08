@@ -116,10 +116,13 @@ export const zh = {
   saveHotkey: 'Ctrl+S / Cmd+S',
   sync: '恢复默认',
   confirmSync: '恢复默认配置？内置默认配置将覆盖用户主配置，当前自定义内容会丢失。',
-  confineDisablesGrouping: '开启后会关闭聚集模式。',
-  groupingDisablesConfine: '开启后会关闭锁定在当前屏幕。',
-  enableConfine: '开启',
-  enableGrouping: '开启',
+  modeCombinationBody:
+    '开启「锁定在当前屏幕」和「聚集模式」后，桌宠会向虚拟中心所在屏幕聚集，并留在该屏幕。睡眠桌宠会立即移动到目标位置；固定和仅允许横向移动的桌宠会保留原屏限制，解除限制后再加入聚集。',
+  modeCombinationConfirm: '开启',
+  modeCombinationImmediate: '立即聚集',
+  groupingGathered: '桌宠已开始聚集。',
+  groupingGatherFailed: '未能立即聚集，请确认桌面 Helper 正在运行。',
+  groupingGatherNow: '立即聚集',
   corruptTitle: '用户配置已损坏，未保存',
   corruptConfirm: '强行保存',
   corruptBody:

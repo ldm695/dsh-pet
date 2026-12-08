@@ -18,7 +18,10 @@ import { widgetsScript } from './script/widgets.ts';
 interface FakeNode {
   nodeType: number;
   attrs: Record<string, string>;
+  dataset: Record<string, string>;
   children: FakeNode[];
+  id?: string;
+  textContent?: string;
   listeners: Record<string, (...args: unknown[]) => unknown>;
   value?: string;
   checked?: boolean;
@@ -48,18 +51,26 @@ interface Probe {
     [key: string]: unknown;
   };
   petsBody(): { animationWeights: { idle: number; turn: number; move: number } };
+  captureConfigBaseline(): void;
   confirmCalls: Array<Record<string, unknown>>;
+  centerWrites: Array<Record<string, unknown>>;
+  writes: Array<{ url: string; method: string; body?: Record<string, unknown> }>;
+  gatherCalls: number;
 }
 
 /** 最小假 DOM：只够脚本渲染卡片并触发一次 input。 */
-function probe(confirmResults: boolean[] = []): Probe {
+function probe(confirmResults: Array<boolean | 'confirm' | 'immediate'> = []): Probe {
   const byId = new Map<string, FakeNode>();
   const confirmCalls: Array<Record<string, unknown>> = [];
+  const centerWrites: Array<Record<string, unknown>> = [];
+  const writes: Array<{ url: string; method: string; body?: Record<string, unknown> }> = [];
+  const gatherCalls: number[] = [];
   let confirmIndex = 0;
   const node = (): FakeNode => {
     const el: FakeNode = {
       nodeType: 1,
       attrs: {},
+      dataset: {},
       children: [],
       listeners: {},
       value: '',
@@ -101,19 +112,37 @@ function probe(confirmResults: boolean[] = []): Probe {
     widgetsScript(),
     globalsScript(),
     petsScript(),
-    'globalThis.__probe = { state, motionCard, groupingCard, globalFlagsCard, pickGlobals, petsBody, confirmCalls };',
+    'globalThis.__probe = { state, motionCard, groupingCard, globalFlagsCard, pickGlobals, petsBody, captureConfigBaseline, confirmCalls, centerWrites, writes, get gatherCalls() { return gatherCalls.length; } };',
   ].join('\n');
   const context: Record<string, unknown> = {
     document,
-    window: {},
+    window: {
+      dshPetGrouping: {
+        pick: async () => ({ ok: true, point: { x: 300, y: 400 }, normalized: { x: 0.3, y: 0.4 } }),
+        gather: async () => {
+          gatherCalls.push(1);
+          return { ok: true };
+        },
+      },
+    },
     location: { hash: '' },
     history: { replaceState() {} },
     URLSearchParams,
     confirmCalls,
+    centerWrites,
+    writes,
+    gatherCalls,
     confirmDialog: async (options: Record<string, unknown>) => {
       confirmCalls.push(options);
-      return confirmResults[confirmIndex++] === true;
+      return confirmResults[confirmIndex++] ?? false;
     },
+    fetch: async (url: string, options: { method?: string; body?: string }) => {
+      const body = options.body ? (JSON.parse(options.body) as Record<string, unknown>) : undefined;
+      writes.push({ url, method: options.method ?? 'GET', body });
+      if (url.includes('groupingFixedCenter') && body) centerWrites.push(body);
+      return { ok: true, json: async () => ({ ok: true }) };
+    },
+    updateSaveState() {},
   };
   runInNewContext(script, context);
   return context.__probe as Probe;
@@ -184,7 +213,7 @@ describe('独立模式 聚集模式卡', () => {
   });
 });
 
-describe('独立模式 锁定屏幕与聚集互斥', () => {
+describe('独立模式 锁定屏幕与聚集组合', () => {
   const confineBox = (api: Probe): FakeNode => {
     const box = inputs(api.globalFlagsCard()).find((node) => node.attrs.id === 'g-confine');
     assert.ok(box);
@@ -209,20 +238,22 @@ describe('独立模式 锁定屏幕与聚集互斥', () => {
     assert.equal(box.checked, false);
   });
 
-  test('确认后开启锁屏并关闭聚集', async () => {
+  test('确认后开启锁屏并保留聚集', async () => {
     const api = probe([true]);
     api.state.globals = api.pickGlobals({ confineToScreen: false, groupingEnabled: true });
     const box = confineBox(api);
     box.checked = true;
     await box.listeners.change();
+    await new Promise((resolve) => setTimeout(resolve, 0));
 
     assert.equal(api.state.globals.confineToScreen, true);
-    assert.equal(api.state.globals.groupingEnabled, false);
+    assert.equal(api.state.globals.groupingEnabled, true);
     assert.deepEqual(JSON.parse(JSON.stringify(api.confirmCalls)), [
       {
         title: '开启锁定在当前屏幕',
-        text: '开启后会关闭聚集模式。',
+        text: '开启后，桌宠会向虚拟中心所在屏幕聚集并留在该屏幕。睡眠桌宠将立即移动；固定和仅允许横向移动的桌宠会保留原屏限制，解除限制后再加入聚集。',
         confirmLabel: '开启',
+        immediateLabel: '保存并立即聚集',
       },
     ]);
   });
@@ -250,22 +281,46 @@ describe('独立模式 锁定屏幕与聚集互斥', () => {
     assert.equal(box.checked, false);
   });
 
-  test('确认开启聚集后关闭锁屏', async () => {
+  test('确认开启聚集后保留锁屏', async () => {
     const api = probe([true]);
     api.state.globals = api.pickGlobals({ confineToScreen: true, groupingEnabled: false });
     const box = groupingBox(api);
     box.checked = true;
     await box.listeners.change();
 
-    assert.equal(api.state.globals.confineToScreen, false);
+    assert.equal(api.state.globals.confineToScreen, true);
     assert.equal(api.state.globals.groupingEnabled, true);
     assert.deepEqual(JSON.parse(JSON.stringify(api.confirmCalls)), [
       {
         title: '开启聚集模式',
-        text: '开启后会关闭锁定在当前屏幕。',
+        text: '开启后，桌宠会向虚拟中心所在屏幕聚集并留在该屏幕。睡眠桌宠将立即移动；固定和仅允许横向移动的桌宠会保留原屏限制，解除限制后再加入聚集。',
         confirmLabel: '开启',
+        immediateLabel: '保存并立即聚集',
       },
     ]);
+  });
+
+  test('选“保存并立即聚集”时先保存组合设置再立即执行', async () => {
+    const api = probe(['immediate']);
+    api.state.globals = api.pickGlobals({ confineToScreen: true, groupingEnabled: false });
+    const box = groupingBox(api);
+    api.captureConfigBaseline();
+    box.checked = true;
+    await box.listeners.change();
+
+    assert.equal(api.state.globals.confineToScreen, true);
+    assert.equal(api.state.globals.groupingEnabled, true);
+    assert.equal(api.gatherCalls, 1);
+    assert.ok(
+      api.writes.some(
+        (write) =>
+          write.method === 'PUT' &&
+          write.url.includes('/config?deferRestart=1') &&
+          write.body?.confineToScreen === true &&
+          write.body?.groupingEnabled === true,
+      ),
+    );
+    assert.deepEqual(api.centerWrites, []);
   });
 
   test('锁屏未开启时直接开启聚集，不弹确认', async () => {
@@ -277,5 +332,39 @@ describe('独立模式 锁定屏幕与聚集互斥', () => {
 
     assert.equal(api.state.globals.groupingEnabled, true);
     assert.deepEqual(api.confirmCalls, []);
+  });
+
+  test('手动选点立即持久化中心，即使固定聚焦点未开启', async () => {
+    const api = probe();
+    api.state.globals = api.pickGlobals({ groupingEnabled: true, groupingFixedCenterEnabled: false });
+    api.state.pets = { main: [{ display: 'desktop' }, { display: 'desktop' }] };
+    const card = api.groupingCard();
+    const pick = (function find(node: FakeNode): FakeNode | undefined {
+      if (node.id === 'g-grouping-pick') return node;
+      for (const child of node.children) {
+        const found = find(child);
+        if (found) return found;
+      }
+      return undefined;
+    })(card);
+    assert.ok(pick);
+    await pick.listeners.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const feedback = (function find(node: FakeNode): FakeNode | undefined {
+      if (node.attrs.role === 'status') return node;
+      for (const child of node.children) {
+        const found = find(child);
+        if (found) return found;
+      }
+      return undefined;
+    })(card);
+    assert.deepEqual(
+      JSON.parse(JSON.stringify(api.centerWrites)),
+      [{ groupingFixedCenter: { x: 0.3, y: 0.4 } }],
+      JSON.stringify({ disabled: pick.disabled, feedback: feedback?.textContent }),
+    );
+    assert.deepEqual(JSON.parse(JSON.stringify(api.state.globals.groupingFixedCenter)), { x: 0.3, y: 0.4 });
+    assert.equal(feedback?.textContent, '已设置虚拟中心：300, 400');
   });
 });

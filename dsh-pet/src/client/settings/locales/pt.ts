@@ -126,10 +126,13 @@ export const pt: Record<Key, string> = {
   sync: 'Restaurar padrões',
   confirmSync:
     'Restaurar padrões? A configuração padrão incluída no projeto sobrescreverá a configuração do usuário; as personalizações atuais serão perdidas.',
-  confineDisablesGrouping: 'Ao ativar, o agrupamento de pets será desativado.',
-  groupingDisablesConfine: 'Ao ativar, «Fixar na tela atual» será desativado.',
-  enableConfine: 'Ativar',
-  enableGrouping: 'Ativar',
+  modeCombinationBody:
+    'Com «Fixar na tela atual» e «Agrupamento» ativos, os pets se reúnem na tela do centro virtual e permanecem nela. Pets dormindo são movidos imediatamente. Pets fixos ou limitados ao movimento horizontal mantêm suas restrições e só participam depois que elas forem removidas.',
+  modeCombinationConfirm: 'Ativar',
+  modeCombinationImmediate: 'Reunir agora',
+  groupingGathered: 'Os pets estão se reunindo.',
+  groupingGatherFailed: 'Não foi possível reunir os pets. Verifique se o Helper de desktop está em execução.',
+  groupingGatherNow: 'Reunir agora',
   corruptTitle: 'A configuração do usuário está corrompida — não salva',
   corruptConfirm: 'Salvar mesmo assim',
   corruptBody:

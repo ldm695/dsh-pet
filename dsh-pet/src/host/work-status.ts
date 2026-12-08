@@ -1,19 +1,23 @@
 /**
- * 工作状态联动（host 半侧，自包含，不 import src/shared）。
+ * 工作状态联动 Host 服务：压缩 DSH 会话事件并维护每会话活动状态。
  *
  * 负责监听 DSH 的 session/event，把会话事件压缩成「当前活动工作状态」并按会话聚合，
  * 由调用方写进 sections.workStatus，两端轮询 /state 后按 counter 变化渲染。
- * 只做聚合与去重：状态无变化不产生新输出（签名比对防刷屏），不调用任何模型。
+ * 只做 Host 事件聚合与去重：状态无变化不产生新输出（签名比对防刷屏），不调用任何模型；
+ * 档位词表复用共享协议，不承载客户端快照解析与动画策略。
  * 依赖会话事件与调用方维护的 turn 上下文；不负责档位文案与动画，那些在两端消费侧。
  * 始终成立：档位顺序与 animations.events.workStatus 数组索引严格一致，不在中间插入。
  * 契约见 API.md 与 openapi.yaml。
  *
  * @module dsh-pet/src/host/work-status
  */
+import { WORK_STATUS_STATES, type WorkStatusState } from '../shared/work-status-types.ts';
+import { ASK_USER_QUESTION_TOOL } from './tool-names.ts';
+export { GOAL_UPDATE_TOOL } from './tool-names.ts';
 
-/** 工作状态档位（数组索引 = events.workStatus 档位；顺序与 shared/work-status.ts 一致）。 */
-export const HOST_WORK_STATUS_STATES = ['thinking', 'working', 'result', 'waiting', 'success', 'error'] as const;
-export type HostWorkStatusState = (typeof HOST_WORK_STATUS_STATES)[number];
+/** Host 兼容导出；底层词表由 Host 与消费端共用。 */
+export const HOST_WORK_STATUS_STATES = WORK_STATUS_STATES;
+export type HostWorkStatusState = WorkStatusState;
 
 /** 回合结束原因 → 档位；null = 该会话回合已结束，由调用方清理回空闲——残留上一档会让回合被
  *  打断后永远卡在 working。 */
@@ -24,12 +28,6 @@ function turnEndState(kind: string): HostWorkStatusState | null {
   // 给它一个档位会永久占住展示。与 aborted 同归 null。
   return null;
 }
-
-/** ask_user_question 工具名：模型在等用户选择题答复 → 归为 waiting（等待确认）而非普通工作。 */
-const USER_QUESTION_TOOL = 'ask_user_question';
-
-/** update_goal 工具名：目标工具，action=complete/blocked = 本轮是该目标任务的收尾轮。 */
-export const GOAL_UPDATE_TOOL = 'update_goal';
 
 /** 本 turn 的 turn 级标志（goal 续跑轮判定；不参与展示，由调用方维护）。 */
 export interface WorkStatusTurnContext {
@@ -77,7 +75,7 @@ export function reduceWorkStatus(
       return 'thinking';
     case 'tool/call': {
       // 问用户问题的工具（选择题弹窗）＝ 等用户答复，不是普通干活
-      if (String(event?.data?.name ?? '') === USER_QUESTION_TOOL) return 'waiting';
+      if (String(event?.data?.name ?? '') === ASK_USER_QUESTION_TOOL) return 'waiting';
       return 'working';
     }
     case 'tool/result':

@@ -10,7 +10,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { diffPackWrites } from './pack-writes.ts';
-import type { ConfigEntry } from './read.ts';
+import type { ConfigEntry } from './entries.ts';
 import type { Pet } from '../../../shared/types.ts';
 
 /** 一只字段齐全的实例。 */

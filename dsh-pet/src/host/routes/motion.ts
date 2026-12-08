@@ -1,5 +1,5 @@
 /**
- * 动作指令：/anim 点播动画、/position 与 /throw 摆位抛掷、/pose 姿态读写。
+ * 动作指令：/anim 点播动画、/position 与 /throw 摆位抛掷。
  *
  * 依赖（PetRouteDeps）显式传入，模块内不读全局、不建状态。
  * @module dsh-pet/src/host/routes/motion
@@ -7,15 +7,15 @@
 import { readAllConfig } from '../config.ts';
 import { decideAnim } from '../anim.ts';
 import { decidePosition, decideThrow, positionLeafData } from '../motion-cue.ts';
-import { normalizePoseInput } from '../pose.ts';
-import { displayCovers } from '../surface.ts';
 import type { PetRouteDeps, RouteInput } from './types.ts';
 import type { RouteResult } from '../http.ts';
 import { failResult, invalidJson, methodNotAllowed, okResult } from './result.ts';
 
+type MotionRouteDeps = Pick<PetRouteDeps, 'configPaths' | 'lockBlocked' | 'playback' | 'state' | 'surfaceBlocked'>;
+
 /** 动作与位置领域：未命中返回 undefined，命中返回应答。 */
-export async function handleMotionRoutes(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
-  const { configPaths, lockBlocked, playback, pose, runtimeMemory, sleep, requirePet, state, surfaceBlocked } = deps;
+export async function handleMotionRoutes(deps: MotionRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
+  const { configPaths, lockBlocked, playback, state, surfaceBlocked } = deps;
   const { body, method, rest, url } = input;
 
   // 点播动画：POST /anim?pet=，name 与 url 恰好给一个。
@@ -116,84 +116,6 @@ export async function handleMotionRoutes(deps: PetRouteDeps, input: RouteInput):
       return okResult({ ok: true });
     } catch (e) {
       // 配置读取失败等（安装损坏）→ 显式失败，不静默（与 /anim 同一口径）
-      return failResult('generate-error', e instanceof Error ? e.message : String(e));
-    }
-  }
-
-  // 持久运行记忆：启动恢复用的窄接口，不暴露配置与其它用户数据。
-  if (rest === 'runtime-memory') {
-    if (method !== 'GET') return methodNotAllowed();
-    const surface = url.searchParams.get('surface');
-    if (surface !== 'desktop' && surface !== 'web') {
-      return failResult('bad-request', 'surface 必须是 desktop / web');
-    }
-    try {
-      const who = requirePet(url.searchParams, () => readAllConfig(configPaths));
-      if (!who.ok) return who.res;
-      if (!displayCovers(surface, String(who.pet.display ?? ''))) {
-        return failResult('pet-not-displayed', who.petId + ' 未显示在 ' + surface + ' 端');
-      }
-      const memory = runtimeMemory.get(who.petId);
-      return okResult({
-        ok: true,
-        petId: who.petId,
-        pose: memory?.poses?.[surface] ?? null,
-        sleeping: memory?.sleeping === true,
-        sleepSet: sleep.setOf(who.petId),
-      });
-    } catch (error) {
-      return failResult('generate-error', error instanceof Error ? error.message : String(error));
-    }
-  }
-
-  // 实况：GET /pose?pet= 保留桌面端的内存快照语义；POST /pose/report?pet=&surface= 供两端上报。
-  // 持久化启动记忆按 desktop/web 分槽，避免两端互相覆盖；网页端只在各自页面内读取和应用它。
-  // 上报是变化时推 + 节流，不是轮询。旧桌面上报未传 surface 时默认 desktop，保持向后兼容。
-  if (rest === 'pose' || rest === 'pose/report') {
-    const isReport = rest === 'pose/report';
-    if (isReport && method !== 'POST') return methodNotAllowed();
-    if (!isReport && method !== 'GET') return methodNotAllowed();
-    // 协议层错误（非法 JSON）先报：与 /anim 同一顺序
-    let parsedPose: unknown;
-    if (isReport) {
-      try {
-        parsedPose = JSON.parse(body ?? 'null');
-      } catch {
-        return invalidJson();
-      }
-    }
-    try {
-      const who = requirePet(url.searchParams, () => readAllConfig(configPaths));
-      if (!who.ok) return who.res;
-      if (isReport) {
-        const p = normalizePoseInput(parsedPose);
-        if (!p.ok) return failResult(p.reason, p.message);
-        const surface = url.searchParams.get('surface') ?? 'desktop';
-        if (surface !== 'desktop' && surface !== 'web')
-          return failResult('bad-request', 'surface 必须是 desktop / web');
-        if (!displayCovers(surface, String(who.pet.display ?? ''))) {
-          return failResult('pet-not-displayed', who.petId + ' 未显示在 ' + surface + ' 端');
-        }
-        runtimeMemory.setPose(who.petId, surface, { ...p.pose, updatedAt: Date.now() });
-        if (surface === 'desktop') pose.set(who.petId, p.pose);
-        return okResult({ ok: true });
-      }
-      // 桌面端实况只对「显示在桌面」的宠物有意义：配置上就不在桌面 → 明确不可用（附实际 display）
-      const display = String(who.pet.display ?? '');
-      if (!displayCovers('desktop', display)) {
-        return failResult(
-          'pet-not-displayed',
-          who.petId + ' 的显示模式是 ' + display + '；桌面端实况只对 display 含 desktop 的宠物有',
-          { display },
-        );
-      }
-      const snap = pose.get(who.petId);
-      if (snap === undefined) {
-        return failResult('pose-unavailable', '还没收到过这只宠物的桌面端实况（桌面端没起来，或刚重启还没来得及上报）');
-      }
-      return okResult({ ok: true, petId: who.petId, ...snap });
-    } catch (e) {
-      // 配置读取失败等（安装损坏）→ 显式失败，不静默（与其他端点同一口径）
       return failResult('generate-error', e instanceof Error ? e.message : String(e));
     }
   }

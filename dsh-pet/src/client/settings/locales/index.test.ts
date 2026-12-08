@@ -34,8 +34,11 @@ const FORK_HINT_KEYS = [
   'groupingUnavailable',
   'groupingDesktopOnly',
   'groupingSaveHint',
-  'confineDisablesGrouping',
-  'groupingDisablesConfine',
+  'modeCombinationConfirm',
+  'modeCombinationImmediate',
+  'groupingGathered',
+  'groupingGatherFailed',
+  'groupingGatherNow',
   'fontHint',
   'uiThemeHint',
 ] as const;

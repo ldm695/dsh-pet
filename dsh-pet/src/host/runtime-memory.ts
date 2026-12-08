@@ -7,16 +7,17 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { mkdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import type { PetFacing, PetFacingY, StateSurface } from '../shared/state-types.ts';
 
 /** 连续姿态上报的异步落盘节流间隔（ms）。 */
 const POSE_FLUSH_INTERVAL_MS = 3000;
 
-export type RuntimeSurface = 'desktop' | 'web';
+export type RuntimeSurface = StateSurface;
 export interface RuntimePose {
   x: number;
   y: number;
-  facing: 'left' | 'right';
-  facingY?: 'up' | 'down';
+  facing: PetFacing;
+  facingY?: PetFacingY;
   updatedAt: number;
 }
 export interface RuntimePetMemory {

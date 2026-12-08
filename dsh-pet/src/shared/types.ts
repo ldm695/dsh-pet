@@ -28,6 +28,10 @@ export interface GroupingCenterSurfaceState {
   intervalSec: number;
   /** 不透明拓扑签名；客户端只比较相等，不解释格式。 */
   topology: string | null;
+  /** 中心到期后仍保留其所属屏幕的归一化锚点，组合模式据此在同一屏幕内重新选点。 */
+  anchorCenter?: { x: number; y: number } | null;
+  /** 锚点对应的显示器拓扑；显示器变化后旧锚点自动失效。 */
+  anchorTopology?: string | null;
   generation: number;
   /** 中心为空时，所有客户端用它作为 shared 选点的确定性 seed。 */
   generationAt: number;

@@ -1,9 +1,9 @@
 /**
- * 桌面 Helper 的「宿主没了就自己退」纯判定。
+ * 桌面 Helper 的宿主存活判定与监测生命周期。
  *
  * Helper 的 stdout/stderr 是宿主给的管道，宿主一退出读端就消失，下一次写拿到 EPIPE；
  * 未挂监听的流错误会成为未捕获异常，而 Electron 的默认处理器只弹模态框、不退出。
- * 这里只放判定（不 require electron），主进程侧负责挂监听、起轮询与退出。
+ * 监测器通过注入的 app 和进程流接入 Electron，退出判定仍保持为无副作用纯函数。
  * @module dsh-pet/runtime/electron-helper/host-liveness
  */
 
@@ -46,4 +46,48 @@ function isBrokenPipeError(error) {
   return code === 'EPIPE' || code === 'ERR_STREAM_DESTROYED';
 }
 
-module.exports = { HOST_POLL_MS, parseHostPid, hostIsGone, isBrokenPipeError };
+/**
+ * 注册宿主退出监测。管道错误与 PID 轮询共用单次退出门闩；DPI 探测子进程不参与 PID 轮询。
+ *
+ * @param {{ app: { exit(code: number): void }, hostPid?: unknown, dpiProbe?: boolean,
+ *   streams?: NodeJS.EventEmitter[], setIntervalImpl?: typeof setInterval,
+ *   clearIntervalImpl?: typeof clearInterval }} options
+ */
+function registerHostLiveness({
+  app,
+  hostPid: rawHostPid,
+  dpiProbe = false,
+  streams = [process.stdout, process.stderr],
+  setIntervalImpl = setInterval,
+  clearIntervalImpl = clearInterval,
+}) {
+  let hostGone = false;
+  const exitForDeadHost = () => {
+    if (hostGone) return;
+    hostGone = true;
+    app.exit(0);
+  };
+  const onStreamError = (error) => {
+    if (isBrokenPipeError(error)) exitForDeadHost();
+    // 其他流错误同样吞掉：Electron 默认处理会弹模态框。
+  };
+  for (const stream of streams) stream.on('error', onStreamError);
+
+  const hostPid = parseHostPid(rawHostPid);
+  const timer =
+    !dpiProbe && hostPid > 0
+      ? setIntervalImpl(() => {
+          if (hostIsGone(hostPid)) exitForDeadHost();
+        }, HOST_POLL_MS)
+      : null;
+  timer?.unref?.();
+
+  return {
+    dispose() {
+      for (const stream of streams) stream.removeListener('error', onStreamError);
+      if (timer !== null) clearIntervalImpl(timer);
+    },
+  };
+}
+
+module.exports = { HOST_POLL_MS, parseHostPid, hostIsGone, isBrokenPipeError, registerHostLiveness };

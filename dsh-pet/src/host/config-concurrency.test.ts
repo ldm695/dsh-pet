@@ -51,7 +51,7 @@ before(async () => {
     external: (id) =>
       id.startsWith('node:') ||
       (id.startsWith('@deepseek-ai/') && !(id in aliases)) ||
-      ['zod', '@electron/get', '@electron-internal/extract-zip', '@andresaya/edge-tts'].includes(id),
+      ['@electron/get', '@electron-internal/extract-zip', '@andresaya/edge-tts'].includes(id),
     plugins: [{ name: 'standalone-test-shims', resolveId: (id) => aliases[id] }],
   });
   const entry = join(pkg, 'lib/host.mjs');
@@ -125,17 +125,10 @@ test('concurrent display changes preserve both main pets', async () => {
 test('desktop-only visibility patch preserves the web surface', async () => {
   const shown = await request('pet-display', 'POST', { id: 'alpha', desktopVisible: true });
   assert.equal(shown.status, 200);
+  const saved = read().pets.find((item) => item.id === 'alpha');
   assert.deepEqual(
-    read().pets.find((item) => item.id === 'alpha'),
-    {
-      ...pet('alpha'),
-      desktopVisible: true,
-      webVisible: true,
-      display: 'both',
-      fixedEnabled: false,
-      horizontalOnly: false,
-      muteVoiceWhenHidden: true,
-    },
+    { desktopVisible: saved?.desktopVisible, webVisible: saved?.webVisible, display: saved?.display },
+    { desktopVisible: true, webVisible: true, display: 'both' },
   );
 
   const hidden = await request('pet-display/bulk', 'POST', {

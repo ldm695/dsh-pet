@@ -7,6 +7,7 @@
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { ROUTE_SEGMENT } from '../../shared/constants.ts';
+import { isSharedConfigRequest } from '../../shared/config-route-policy.ts';
 import { readBody, sendFile, sendJson, sendText, type RouteResult } from '../http.ts';
 import { failureBody } from '../routes/result.ts';
 import { createPetRouter } from '../routes/index.ts';
@@ -21,24 +22,6 @@ export type HttpRouteHandler = (
   signal?: AbortSignal,
   isActiveController?: () => boolean,
 ) => Promise<RouteResult>;
-
-/** 配置及聚集状态由当前运行端统一处理，避免多 profile 并发读改写覆盖。 */
-function isSharedConfigRequest(rest: string, method: string): boolean {
-  return (
-    (rest === 'config' && ['GET', 'PUT', 'POST', 'PATCH'].includes(method)) ||
-    ([
-      'pet-display',
-      'pet-display/bulk',
-      'pet-config',
-      'grouping-center',
-      'grouping-center/report',
-      'grouping-center/show',
-      'grouping-center/refresh',
-    ].includes(rest) &&
-      method === 'POST') ||
-    (rest === 'grouping-center' && method === 'GET')
-  );
-}
 
 function requiresActiveController(rest: string, method: string): boolean {
   return ['reload', 'quit'].includes(rest) && method === 'POST';

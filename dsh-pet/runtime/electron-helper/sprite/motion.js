@@ -8,6 +8,15 @@
 'use strict';
 
 Object.assign(PetSprite.prototype, {
+  /** 返回缓存的逐屏抛掷空间；显示器或舞台变化后由 relayout 清空并重建。 */
+  throwSpaceOf() {
+    if (!this.space || this.space.areas !== AREAS || this.space.panels !== PANELS) {
+      this.space = S.throwSpace({ areas: AREAS, panels: PANELS, size: this.size, sideAllow: this.sideAllow });
+      for (const b of this.space.bounds) b.minY -= this.size * CONFIG.topInsetRatio;
+    }
+    return this.space;
+  },
+
   startMoveDrive(el) {
     const pm = this.pendingMove;
     if (!pm || this.moveRef !== null) return;

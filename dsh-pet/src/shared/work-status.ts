@@ -1,75 +1,22 @@
 /**
- * 工作状态联动：档位常量与快照解析。
- * 宿主半侧有自包含的实现（DSH 单文件加载约束，宿主不 import 本目录），负责监听 DSH 会话事件
- * 聚合成快照并写进 /state 的 sections.workStatus；本模块只有档位常量与叶子解析。
+ * 工作状态联动：客户端快照解析与动画策略。
+ * Host 的会话事件聚合由独立模块维护；档位词表归 `work-status-types.ts`，双方共享。
  * 气泡文案不在代码里：浏览器半侧直接读配置的 events.workStatusTexts。纯函数无副作用，不依赖 React / DOM。
  * @module dsh-pet/src/shared/work-status
  */
-import { poolIncludes } from './pickers.ts';
-import type { EventSlot } from './types.ts';
-
-/** 工作状态档位（对应 animations.events.workStatus 数组索引，顺序即档位，勿在中间插入新档）。 */
-export const WORK_STATUS_STATES = ['thinking', 'working', 'result', 'waiting', 'success', 'error'] as const;
-export type WorkStatusState = (typeof WORK_STATUS_STATES)[number];
-
-/** 进行中档位最短动画驻留期：非终态间高频切换时避免短于该时长就打断当前动作。 */
-export const WORK_ANIM_MIN_DWELL_MS = 1500;
-
-/** 是否为工作状态终态（播完即止，不参与进行中常驻或避让保护）。 */
-export function isTerminalWorkStatus(state: WorkStatusState | null | undefined): boolean {
-  return state === 'success' || state === 'error';
-}
+import { isTerminalWorkStatus, WORK_STATUS_STATES, type WorkStatusState } from './work-status-types.ts';
+export { isTerminalWorkStatus, WORK_STATUS_STATES, type WorkStatusState } from './work-status-types.ts';
+export {
+  decideWorkStatusAnimationAction,
+  WORK_ANIM_MIN_DWELL_MS,
+  workStatusSlotIncludes,
+  type WorkStatusAnimDecision,
+  type WorkStatusAnimDecisionInput,
+} from './work-status-animation.ts';
 
 /** 当前档位是否需要为桌宠保留工作区避让（非空闲且非终态，含 waiting）。 */
 export function isWorkingOverlapProtectedState(state: WorkStatusState | null | undefined): boolean {
   return Boolean(state && !isTerminalWorkStatus(state));
-}
-
-/** 当前正播动画是否已经属于目标档位槽（兼容单串与多候选数组）。 */
-export function workStatusSlotIncludes(slot: EventSlot | undefined, anim: string): boolean {
-  if (slot === undefined || !anim) return false;
-  return Array.isArray(slot) ? slot.includes(anim) : slot === anim;
-}
-
-export type WorkStatusAnimDecision = { kind: 'immediate' } | { kind: 'keep' } | { kind: 'defer'; waitMs: number };
-
-export interface WorkStatusAnimDecisionInput {
-  nextState: WorkStatusState;
-  slot: EventSlot;
-  workPool: readonly EventSlot[];
-  currentAnim: string;
-  lastSwitchAt: number;
-  now: number;
-  minDwellMs?: number;
-}
-
-/**
- * 决定工作状态变更时如何切换动画，缓解高频切档导致的闪切：
- * 1. 非终态且当前正播片段已在目标档位槽内时保持连续播放（由调用方刷新气泡即可）；
- * 2. 非紧急进行中档位（thinking / working / result）间切换若未满最小驻留期，推迟切动画；
- * 3. 终态（success / error）、等待人工确认（waiting）或从非工作动画切入时立即播放。
- */
-export function decideWorkStatusAnimationAction({
-  nextState,
-  slot,
-  workPool,
-  currentAnim,
-  lastSwitchAt,
-  now,
-  minDwellMs = WORK_ANIM_MIN_DWELL_MS,
-}: WorkStatusAnimDecisionInput): WorkStatusAnimDecision {
-  const terminal = isTerminalWorkStatus(nextState);
-  if (!terminal && workStatusSlotIncludes(slot, currentAnim)) {
-    return { kind: 'keep' };
-  }
-  const urgent = terminal || nextState === 'waiting';
-  if (!urgent && poolIncludes(workPool, currentAnim) && lastSwitchAt > 0 && minDwellMs > 0) {
-    const elapsed = now - lastSwitchAt;
-    if (elapsed >= 0 && elapsed < minDwellMs) {
-      return { kind: 'defer', waitMs: minDwellMs - elapsed };
-    }
-  }
-  return { kind: 'immediate' };
 }
 
 /** 单个活跃来源/会话的工作状态快照，供桌面多宠 1v1 分配器消费。 */

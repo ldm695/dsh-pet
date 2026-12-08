@@ -11,9 +11,11 @@
  * @module dsh-pet/src/host/pose
  */
 
+import type { PetFacing, PetFacingY } from '../shared/state-types.ts';
+
 /** 朝向（与 POST /anim 的 facing、shared/state.ts 的 PetFacing 同词）。 */
-export type PoseFacing = 'left' | 'right';
-export type PoseFacingY = 'up' | 'down';
+export type PoseFacing = PetFacing;
+export type PoseFacingY = PetFacingY;
 
 /** 一份实况快照（GET /pose 的响应体即它的浅拷贝 + ok / petId）。 */
 export interface PoseSnapshot {

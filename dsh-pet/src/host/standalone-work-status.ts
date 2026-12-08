@@ -11,16 +11,21 @@
  *    DSH 插件模式直接读取本地 `WorkStatusStore` 会话（保留 `task` 与 `sessionId`），跳过 DSH 桥接文件以避免重复。
  * @module dsh-pet/src/host/standalone-work-status
  */
-import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
 import type { WorkStatusAgentSnapshot, WorkStatusSnapshotWire } from '../shared/work-status.ts';
 import type { PollStateStore } from './state.ts';
 import {
-  HOST_WORK_STATUS_STATES,
-  type HostWorkStatusState,
-  type SessionWorkEntry,
-  type WorkStatusStore,
-} from './work-status.ts';
+  readBridgeFile,
+  sourceDisplayName,
+  type StandaloneBridgeFile,
+  type StandaloneBridgePaths,
+} from './standalone-work-status/bridge-files.ts';
+import {
+  bridgeContractIssue,
+  candidatesFromBridge,
+  type StandaloneBridgeCandidate,
+} from './standalone-work-status/bridge-candidates.ts';
+import { resolveStandaloneBridgeNotification } from './standalone-work-status/bridge-notification.ts';
+import { type HostWorkStatusState, type SessionWorkEntry, type WorkStatusStore } from './work-status.ts';
 
 export const STANDALONE_BRIDGE_POLL_MS = 500;
 export const STANDALONE_BRIDGE_FRESH_MS = 3500;
@@ -28,27 +33,7 @@ export const STANDALONE_NOTIFICATION_TTL_MS = 15_000;
 /** 进行中常规档位（thinking / working / result）间切换防抖窗口，滤除瞬时毛刺。 */
 export const STANDALONE_WORK_STATUS_DEBOUNCE_MS = 800;
 
-export interface StandaloneBridgePaths {
-  dsh: string;
-  codex: string;
-  claude: string;
-  antigravity?: string;
-}
-
-interface StandaloneBridgeFile {
-  version?: unknown;
-  eventAt?: unknown;
-  updatedAt?: unknown;
-  agents?: unknown;
-  notification?: {
-    revision?: unknown;
-    title?: unknown;
-    body?: unknown;
-    icon?: unknown;
-    createdAt?: unknown;
-    sourceForeground?: unknown;
-  } | null;
-}
+export type { StandaloneBridgePaths } from './standalone-work-status/bridge-files.ts';
 
 export interface StandaloneWorkStatusWatcherDeps {
   state: Pick<PollStateStore, 'writeSection'>;
@@ -74,55 +59,9 @@ export interface StandaloneWorkStatusWatcher {
   stop(): void;
 }
 
-const VALID_STATES = new Set<string>(HOST_WORK_STATUS_STATES);
 const IN_PROGRESS_STATES = new Set<string>(['thinking', 'working', 'result', 'waiting']);
 const SMOOTHABLE_STATES = new Set<HostWorkStatusState>(['thinking', 'working', 'result']);
-const VALID_NOTIFY_ICONS = new Set<string>([
-  'notify-done',
-  'notify-error',
-  'notify-truncated',
-  'notify-approval',
-  'notify-question',
-]);
-
-/** 解析 4 份桥接文件路径；默认位于 `<userRoot>/`，支持环境变量覆盖便于测试或自定义目录。 */
-export function resolveStandaloneBridgePaths(
-  userRoot: string,
-  env: Record<string, string | undefined> = process.env,
-): StandaloneBridgePaths {
-  const dirOverride = env.DSH_PET_WORK_STATUS_BRIDGE_DIR?.trim();
-  const baseDir = dirOverride ? resolve(dirOverride) : userRoot;
-  const dshOverride = env.DSH_PET_WORK_STATUS_BRIDGE_PATH?.trim();
-  const codexOverride = env.CODEX_PET_BRIDGE_PATH?.trim();
-  const claudeOverride = env.CLAUDE_CODE_PET_BRIDGE_PATH?.trim();
-  const antigravityOverride = env.ANTIGRAVITY_PET_BRIDGE_PATH?.trim();
-  return {
-    dsh: dshOverride ? resolve(dshOverride) : join(baseDir, 'work-status-bridge.json'),
-    codex: codexOverride ? resolve(codexOverride) : join(baseDir, 'codex-work-status-bridge.json'),
-    claude: claudeOverride ? resolve(claudeOverride) : join(baseDir, 'claude-code-work-status-bridge.json'),
-    antigravity: antigravityOverride
-      ? resolve(antigravityOverride)
-      : join(baseDir, 'antigravity-work-status-bridge.json'),
-  };
-}
-
-function sourceDisplayName(source: string): string {
-  if (source === 'codex') return 'Codex';
-  if (source === 'claude') return 'Claude Code';
-  if (source === 'antigravity') return 'Antigravity';
-  if (source === 'api') return '外部应用';
-  return 'DeepSeek Harness';
-}
-
-function readBridgeFile(filePath: string): StandaloneBridgeFile | undefined {
-  if (!filePath) return undefined;
-  try {
-    const parsed = JSON.parse(readFileSync(filePath, 'utf8'));
-    return parsed && typeof parsed === 'object' ? (parsed as StandaloneBridgeFile) : undefined;
-  } catch {
-    return undefined;
-  }
-}
+export { resolveStandaloneBridgePaths } from './standalone-work-status/bridge-files.ts';
 
 const EMPTY_FINGERPRINT = JSON.stringify({
   workState: null,
@@ -162,13 +101,8 @@ export function createStandaloneWorkStatusWatcher(deps: StandaloneWorkStatusWatc
 
   const supportsContract = (source: string, bridge: StandaloneBridgeFile | undefined): boolean => {
     if (!bridge) return false;
-    const reason =
-      bridge.version !== 2
-        ? `version=${String(bridge.version ?? 'missing')}`
-        : !Array.isArray(bridge.agents)
-          ? 'agents array is missing'
-          : '';
-    if (!reason) {
+    const reason = bridgeContractIssue(bridge);
+    if (reason === null) {
       warnedContracts.delete(source);
       return true;
     }
@@ -186,24 +120,11 @@ export function createStandaloneWorkStatusWatcher(deps: StandaloneWorkStatusWatc
     return Number.isFinite(updatedAt) && now - updatedAt < STANDALONE_BRIDGE_FRESH_MS && now >= updatedAt;
   };
 
-  type RawCandidate = {
-    key: string;
-    source: string;
-    sourceName: string;
-    state: HostWorkStatusState;
-    task: string | null;
-    sessionId?: string | null;
-    preserveTask?: boolean;
-    revision: number;
-    startedAt: number;
-    eventAt: number;
-  };
-
   const latestByEventAt = <T extends { eventAt: number }>(items: readonly T[]): T | null =>
     items.reduce<T | null>((best, item) => (!best || item.eventAt > best.eventAt ? item : best), null);
 
-  const publishedBySource = new Map<string, RawCandidate>();
-  const pendingBySource = new Map<string, { candidate: RawCandidate; firstSeenAt: number }>();
+  const publishedBySource = new Map<string, StandaloneBridgeCandidate>();
+  const pendingBySource = new Map<string, { candidate: StandaloneBridgeCandidate; firstSeenAt: number }>();
 
   const clearDebounceTimer = (): void => {
     if (debounceTimer !== null) {
@@ -234,36 +155,9 @@ export function createStandaloneWorkStatusWatcher(deps: StandaloneWorkStatusWatc
     );
     const freshBridges = sources.filter(({ source, bridge }) => compatibleSources.has(source) && isFresh(bridge, now));
 
-    const allCandidates: RawCandidate[] = freshBridges.flatMap(({ source, bridge }) => {
-      const list = bridge?.agents as unknown[];
-      return list.flatMap((rawAgent): RawCandidate[] => {
-        if (!rawAgent || typeof rawAgent !== 'object') return [];
-        const agent = rawAgent as Record<string, unknown>;
-        if (
-          typeof agent.key !== 'string' ||
-          agent.key.length === 0 ||
-          typeof agent.state !== 'string' ||
-          !VALID_STATES.has(agent.state) ||
-          !Number.isSafeInteger(agent.revision) ||
-          typeof agent.startedAt !== 'number' ||
-          !Number.isFinite(agent.startedAt)
-        ) {
-          return [];
-        }
-        return [
-          {
-            key: `${source}:${agent.key}`,
-            source,
-            sourceName: sourceDisplayName(source),
-            state: agent.state as HostWorkStatusState,
-            task: typeof agent.task === 'string' ? agent.task : null,
-            revision: agent.revision as number,
-            startedAt: agent.startedAt,
-            eventAt: Number(agent.eventAt ?? bridge?.eventAt ?? bridge?.updatedAt) || now,
-          },
-        ];
-      });
-    });
+    const allCandidates: StandaloneBridgeCandidate[] = freshBridges.flatMap(({ source, bridge }) =>
+      bridge ? candidatesFromBridge(source, bridge, now) : [],
+    );
 
     const localDsh = includeLocalDshSessions ? deps.workStatus.bestExcluding?.(deps.externalSessionId) : undefined;
     if (localDsh) {
@@ -321,7 +215,7 @@ export function createStandaloneWorkStatusWatcher(deps: StandaloneWorkStatusWatc
     }
 
     // 每个客户端最多占用 1 只桌宠：进行中优先于终态，同组按最新 eventAt 折叠为 <source>:client。
-    const bySource = new Map<string, RawCandidate[]>();
+    const bySource = new Map<string, StandaloneBridgeCandidate[]>();
     for (const candidate of allCandidates) {
       const list = bySource.get(candidate.source) ?? [];
       list.push(candidate);
@@ -348,7 +242,7 @@ export function createStandaloneWorkStatusWatcher(deps: StandaloneWorkStatusWatc
         continue;
       }
       const prevPublished = publishedBySource.get(source);
-      let effective: RawCandidate;
+      let effective: StandaloneBridgeCandidate;
       if (
         prevPublished &&
         SMOOTHABLE_STATES.has(prevPublished.state) &&
@@ -443,35 +337,16 @@ export function createStandaloneWorkStatusWatcher(deps: StandaloneWorkStatusWatc
     }
 
     // DSH 桥接系统通知：仅在新鲜且 15s 内按 createdAt:revision 去重写入 sections.notify。
-    const dshNotification = dshBridge?.notification;
-    const createdAt = Number(dshNotification?.createdAt);
-    const revisionKey =
-      dshNotification && (dshNotification.createdAt !== undefined || dshNotification.revision !== undefined)
-        ? `${String(dshNotification.createdAt ?? '')}:${String(dshNotification.revision ?? '')}`
-        : '';
-    if (
-      freshBridges.some(({ source }) => source === 'dsh') &&
-      revisionKey.length > 0 &&
-      revisionKey !== lastNotificationRevisions.get('dsh') &&
-      Number.isFinite(createdAt) &&
-      now >= createdAt &&
-      now - createdAt <= STANDALONE_NOTIFICATION_TTL_MS &&
-      typeof dshNotification?.title === 'string' &&
-      typeof dshNotification?.body === 'string'
-    ) {
-      lastNotificationRevisions.set('dsh', revisionKey);
-      const icon =
-        typeof dshNotification.icon === 'string' && VALID_NOTIFY_ICONS.has(dshNotification.icon)
-          ? dshNotification.icon
-          : 'notify-done';
-      deps.state.writeSection('notify', {
-        type: 'standalone',
-        source: 'dsh',
-        sourceForeground: dshNotification.sourceForeground === true,
-        title: dshNotification.title,
-        body: dshNotification.body,
-        icon,
-      });
+    const notification = resolveStandaloneBridgeNotification(
+      dshBridge?.notification,
+      now,
+      freshBridges.some(({ source }) => source === 'dsh'),
+      lastNotificationRevisions.get('dsh'),
+      STANDALONE_NOTIFICATION_TTL_MS,
+    );
+    if (notification) {
+      lastNotificationRevisions.set('dsh', notification.revisionKey);
+      deps.state.writeSection('notify', notification.payload);
     }
   };
 

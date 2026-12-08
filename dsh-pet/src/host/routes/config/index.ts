@@ -21,8 +21,23 @@ import { saveConfigRoute } from './save.ts';
 import { setPetDisplay, setPetsDisplay } from './display.ts';
 import { savePetLayer } from './entry.ts';
 
+type ConfigRouteDeps = Pick<
+  PetRouteDeps,
+  | 'configPaths'
+  | 'ctx'
+  | 'lock'
+  | 'log'
+  | 'memesUserRoot'
+  | 'petConfigDir'
+  | 'requestRestart'
+  | 'state'
+  | 'thumbUserRoot'
+  | 'userConfigPath'
+  | 'userRoot'
+>;
+
 /** 内容配置领域：未命中返回 undefined，命中返回应答。 */
-export async function handleConfigRoutes(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
+export async function handleConfigRoutes(deps: ConfigRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
   // 成品配置：GET 读合并成品，其余方法交给写入路径（PUT 保存 / POST 同步默认 / 其它 405）
   if (input.rest === 'config') {
     return input.method === 'GET' ? getConfig(deps) : saveConfigRoute(deps, input);
@@ -39,7 +54,7 @@ export async function handleConfigRoutes(deps: PetRouteDeps, input: RouteInput):
 }
 
 /** 合并成品：唯一配置入口，浏览器 / 桌面 / 设置页直接消费，无需任何校验或兜底。 */
-function getConfig(deps: PetRouteDeps): RouteResult {
+function getConfig(deps: Pick<PetRouteDeps, 'configPaths'>): RouteResult {
   try {
     // 动态配置必须杀缓存（与 /state 同口径）：消费端会「发现配置版本变化 → 重拉 /config」，
     // 这一次 GET 若命中缓存就会拿回旧配置，那套机制直接失效。
@@ -50,7 +65,9 @@ function getConfig(deps: PetRouteDeps): RouteResult {
 }
 
 /** 路径与存储清单：只读环境与路径，不做业务判断，因此没有失败实体。 */
-function getMeta(deps: PetRouteDeps): RouteResult {
+function getMeta(
+  deps: Pick<PetRouteDeps, 'log' | 'memesUserRoot' | 'thumbUserRoot' | 'userConfigPath' | 'userRoot'>,
+): RouteResult {
   const { log, memesUserRoot, thumbUserRoot, userConfigPath, userRoot } = deps;
   return okResult({
     user: userConfigPath,

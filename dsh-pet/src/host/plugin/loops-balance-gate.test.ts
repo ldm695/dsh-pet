@@ -54,7 +54,6 @@ function runBalanceLoopOnce(options: {
     } as unknown as LoopsInput['ctx'],
     balancePeriodSec: () => 1800,
     configPaths,
-    lastWhisperAt: new Map(),
     lock: { locked: () => false } as unknown as LoopsInput['lock'],
     log: {
       info: (msg: string) => logs.push(msg),

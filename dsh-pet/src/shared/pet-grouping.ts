@@ -1,4 +1,14 @@
-import type { GroupingCenterRuntimeSnapshot, GroupingCenterSurfaceState } from './types.ts';
+import { groupCenterWithinArea } from './grouping-center-runtime.ts';
+import { MAX_TIMER_PERIOD_SEC } from './timer-period.ts';
+import type { PetFacing, PetFacingY } from './state-types.ts';
+import type { Pet } from './types.ts';
+
+export {
+  GROUP_CENTER_MAX_AGE_MS,
+  groupCenterWithinArea,
+  groupingTopologySignature,
+  readGroupingCenterRuntime,
+} from './grouping-center-runtime.ts';
 
 /** 只对现有规划器确认合法的候选落点做群体分布评分。 */
 export interface GroupPoint {
@@ -23,10 +33,7 @@ export interface GroupCandidate<T> {
 /** 虚拟中心更新间隔下限与默认值。 */
 export const MIN_GROUP_CENTER_INTERVAL_SEC = 1_800;
 export const DEFAULT_GROUP_CENTER_INTERVAL_SEC = 3_600;
-export const MAX_GROUP_CENTER_INTERVAL_SEC = 2_147_483;
-/** 持久化中心即使仍有剩余时间，墙上时间超过一周也必须重建。 */
-export const GROUP_CENTER_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-
+export const MAX_GROUP_CENTER_INTERVAL_SEC = MAX_TIMER_PERIOD_SEC;
 /** 默认虚拟中心时间片，给多次普通移动留出真正靠近并形成群体的时间。 */
 export const GROUP_CENTER_INTERVAL_MS = DEFAULT_GROUP_CENTER_INTERVAL_SEC * 1000;
 
@@ -37,92 +44,28 @@ export const GROUP_ARTWORK_OVERLAP_Y_LIMIT = 0.18;
 /** 到达各方向重叠上限该比例时开始撤掉向心偏好，避免宠物一路贴到明显的重叠区。 */
 export const GROUP_APPROACH_OVERLAP_RATIO = 0.75;
 
+/** 判断宠物级固定与横向限制是否排除对应表面的聚集移动。 */
+export function isGroupingMovementAllowed(
+  pet: Partial<Pick<Pet, 'webFixedEnabled' | 'webHorizontalOnly' | 'desktopFixedEnabled' | 'desktopHorizontalOnly'>>,
+  surface: 'web' | 'desktop',
+): boolean {
+  return surface === 'web'
+    ? pet.webFixedEnabled !== true && pet.webHorizontalOnly !== true
+    : pet.desktopFixedEnabled !== true && pet.desktopHorizontalOnly !== true;
+}
+
 const NEAR_CENTER_RADIUS_FACTOR = 1.25;
 const APPROACH_DISTANCE_WEIGHT = 12;
 
 export interface GroupHeading {
-  facing: 'left' | 'right';
-  facingY: 'up' | 'down';
-}
-
-/**
- * 桌面显示器拓扑签名：先把每块屏相对外接矩形归一化，再固定精度拼接。
- * 物理像素/页面 zoom 不同的消费端会得到同一签名，但分辨率、相对位置或尺寸变化会失效。
- */
-export function groupingTopologySignature(
-  bounds: readonly { x: number; y: number; width: number; height: number }[],
-): string {
-  if (bounds.length === 0) return 'empty';
-  const minX = Math.min(...bounds.map((area) => area.x));
-  const minY = Math.min(...bounds.map((area) => area.y));
-  const maxX = Math.max(...bounds.map((area) => area.x + area.width));
-  const maxY = Math.max(...bounds.map((area) => area.y + area.height));
-  const width = Math.max(1, maxX - minX);
-  const height = Math.max(1, maxY - minY);
-  const round = (value: number): number => Math.round(value * 10_000) / 10_000;
-  return bounds
-    .map((area) =>
-      [
-        round((area.x - minX) / width),
-        round((area.y - minY) / height),
-        round(area.width / width),
-        round(area.height / height),
-      ].join(','),
-    )
-    .sort()
-    .join(';');
-}
-
-const isFiniteNum = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
-
-function validRuntimeSurface(value: unknown): value is GroupingCenterSurfaceState {
-  if (!value || typeof value !== 'object') return false;
-  const item = value as Record<string, unknown>;
-  const center = item.center;
-  const centerObject = center && typeof center === 'object' ? (center as Record<string, unknown>) : null;
-  const centerValid =
-    center === null ||
-    (centerObject !== null &&
-      isFiniteNum(centerObject.x) &&
-      centerObject.x >= 0 &&
-      centerObject.x <= 1 &&
-      isFiniteNum(centerObject.y) &&
-      centerObject.y >= 0 &&
-      centerObject.y <= 1);
-  return (
-    centerValid &&
-    isFiniteNum(item.centerCreatedAt) &&
-    isFiniteNum(item.remainingMs) &&
-    isFiniteNum(item.intervalSec) &&
-    (item.topology === null || typeof item.topology === 'string') &&
-    isFiniteNum(item.generation) &&
-    isFiniteNum(item.generationAt) &&
-    isFiniteNum(item.updatedAt)
-  );
-}
-
-/** 校验 GET /grouping-center 或 sections.grouping 的数据形状。 */
-export function readGroupingCenterRuntime(value: unknown): GroupingCenterRuntimeSnapshot | null {
-  if (!value || typeof value !== 'object') return null;
-  const item = value as Record<string, unknown>;
-  return validRuntimeSurface(item.desktop) && validRuntimeSurface(item.web)
-    ? { desktop: item.desktop, web: item.web }
-    : null;
-}
-
-/** 判断一个屏幕内的中心点是否落在允许区域；没有限制时视为始终允许。 */
-export function groupCenterWithinArea(
-  point: Pick<GroupPoint, 'x' | 'y'>,
-  area?: { x: number; y: number; width: number; height: number } | null,
-): boolean {
-  if (!area) return true;
-  return point.x >= area.x && point.x < area.x + area.width && point.y >= area.y && point.y < area.y + area.height;
+  facing: PetFacing;
+  facingY: PetFacingY;
 }
 
 /** 聚集模式不继承当前朝向约束，四个方向象限都允许成为下一次普通移动。 */
-export function groupingHeadings(facing: 'left' | 'right', facingY: 'up' | 'down' = 'down'): GroupHeading[] {
-  const oppositeFacing: 'left' | 'right' = facing === 'left' ? 'right' : 'left';
-  const oppositeFacingY: 'up' | 'down' = facingY === 'up' ? 'down' : 'up';
+export function groupingHeadings(facing: PetFacing, facingY: PetFacingY = 'down'): GroupHeading[] {
+  const oppositeFacing: PetFacing = facing === 'left' ? 'right' : 'left';
+  const oppositeFacingY: PetFacingY = facingY === 'up' ? 'down' : 'up';
   return [
     { facing, facingY },
     { facing: oppositeFacing, facingY },

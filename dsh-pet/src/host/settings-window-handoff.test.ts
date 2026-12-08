@@ -129,7 +129,7 @@ test('切换到重启后的 Standalone 地址会重新加载并显示设置窗�
     ...rest: unknown[]
   ) {
     if (request === 'electron') return fakeElectron;
-    if (request === './standalone-ai-status.js') {
+    if (request === './standalone-ai-readiness.js') {
       return { fetchStandaloneAiReady: async () => true };
     }
     return originalLoad.call(this, request, ...rest);
@@ -196,7 +196,7 @@ test('导航尚未完成时隐藏设置窗口，旧导航回调不会重新显�
     ...rest: unknown[]
   ) {
     if (request === 'electron') return fakeElectron;
-    if (request === './standalone-ai-status.js') {
+    if (request === './standalone-ai-readiness.js') {
       return { fetchStandaloneAiReady: async () => true };
     }
     return originalLoad.call(this, request, ...rest);
@@ -261,7 +261,7 @@ test('同端口重启后鉴权令牌变化会重载设置页', async () => {
     ...rest: unknown[]
   ) {
     if (request === 'electron') return fakeElectron;
-    if (request === './standalone-ai-status.js') {
+    if (request === './standalone-ai-readiness.js') {
       return { fetchStandaloneAiReady: async () => true };
     }
     return originalLoad.call(this, request, ...rest);
@@ -320,7 +320,7 @@ test('首次页面加载期间再次打开设置，最新打开请求仍会显�
     ...rest: unknown[]
   ) {
     if (request === 'electron') return fakeElectron;
-    if (request === './standalone-ai-status.js') {
+    if (request === './standalone-ai-readiness.js') {
       return { fetchStandaloneAiReady: async () => true };
     }
     return originalLoad.call(this, request, ...rest);

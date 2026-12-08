@@ -10,6 +10,8 @@ import type { RouteResult } from '../http.ts';
 import { failResult, invalidJson, methodNotAllowed, okResult } from './result.ts';
 import type { PetRouteDeps, RouteInput } from './types.ts';
 
+type SessionRouteDeps = Pick<PetRouteDeps, 'state'>;
+
 /** 会话 id 上限：DSH 的 id 形如 `session-<uuid>`（44 字符），128 已足够，更长的视为伪造输入。 */
 const MAX_SESSION_ID_CHARS = 128;
 
@@ -23,7 +25,7 @@ const UNKNOWN_SESSION_ID = 'unknown';
  * @param input - 本次请求。
  * @returns 命中则应答，否则 undefined 交给下一个处理器。
  */
-export async function handleSessionRoutes(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
+export async function handleSessionRoutes(deps: SessionRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
   // 必须写成正向比较：check:openapi 只扫描正向分支，反向守卫它看不见（注释里也不要写那种形式的字面量）。
   const isFocusSession = input.rest === 'focus-session';
   if (!isFocusSession) return undefined;

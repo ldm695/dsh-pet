@@ -3,12 +3,12 @@
  *
  * 四段，顺序固定：人设正文（实例 whisperPrompt → 条目 whisperPrompt → 空串）、名字声明、
  * 时间背景（timeContextOf 现算，不缓存）、历史时间说明（仅在对话且有历史时追加）。
- * 不碰 IO、不读时钟，Date 由调用方传入；也不负责取字段与
- * 发起生成（index.ts 的 petSystemPrompt 只做「取字段 → 调这里」）。
+ * 不碰 IO、不读时钟，Date 由调用方传入；宠物字段提取只由 {@link petSystemPrompt} 负责。
  * 必须始终成立：拼装点唯一——不给名字与时间开占位符配置，否则等于出现第二个拼装点。
  * @module dsh-pet/src/host/persona
  */
 import { timeContextOf, type TimeContextEnv } from './time-context.ts';
+import { resolvePersonaText } from '../shared/persona-text.ts';
 
 /**
  * 历史时间说明：历史里 user 消息带 `[月日 时:分]` 前缀时追加，让模型知道那些时刻可以用来算跨度。
@@ -26,10 +26,22 @@ const HISTORY_TIMES_LINE =
  * 实例级的值合并器已过滤过，这里仍 trim 判空——petPersona 也是导出函数，不能假设调用方走了合并器。
  */
 export function petPersona(conf: Record<string, unknown>, pet: Record<string, unknown>): string {
-  const own = pet.whisperPrompt;
-  if (typeof own === 'string' && own.trim() !== '') return own;
-  const entry = conf.whisperPrompt;
-  return typeof entry === 'string' ? entry : '';
+  return resolvePersonaText(pet.whisperPrompt, conf.whisperPrompt);
+}
+
+/** 将已解析的宠物配置转换为最终 system 提示词输入，再交给唯一拼装点。 */
+export function petSystemPrompt(
+  found: { conf: Record<string, unknown>; pet: Record<string, unknown> },
+  options: { now: Date; historyTimes?: boolean; env?: TimeContextEnv },
+): string {
+  return composeSystemPrompt({
+    prompt: petPersona(found.conf, found.pet),
+    name: String(found.pet.name ?? ''),
+    id: String(found.pet.id ?? ''),
+    now: options.now,
+    ...(options.historyTimes === true ? { historyTimes: true } : {}),
+    ...(options.env !== undefined ? { env: options.env } : {}),
+  });
 }
 
 /** composeSystemPrompt 的入参 */

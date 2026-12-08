@@ -7,6 +7,7 @@
  * @module dsh-pet/src/host/weather
  */
 import { fetchJson } from './fetch-json.ts';
+import { recordOf, textOf } from './response-fields.ts';
 import { wmoText } from './wmo-code.ts';
 
 /** 一次查询可注入的依赖（测试用）。 */
@@ -218,18 +219,6 @@ function rememberPlace(city: string, place: Place, at: number): void {
     if (oldestKey !== undefined) geoCache.delete(oldestKey);
   }
   geoCache.set(city, { place, at });
-}
-
-/** 取普通对象；数组、null 与其它类型返回 undefined。 */
-function recordOf(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-/** 取非空字符串；其它类型或空串返回 undefined。 */
-function textOf(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim() !== '' ? value : undefined;
 }
 
 /** 取有限数值；字符串也接受（上游偶尔把数字写成字符串）。 */

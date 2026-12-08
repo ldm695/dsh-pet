@@ -1,5 +1,5 @@
 /**
- * 会话交互：占用锁 /lock、碎碎念 /whisper、第三方投喂 /broadcast、气泡清除 /bubble/clear。
+ * 会话交互：碎碎念 /whisper、第三方投喂 /broadcast、气泡清除 /bubble/clear。
  *
  * 不决定文案与语气（归 shared/whisper）。
  * 依赖（PetRouteDeps）显式传入，模块内不读全局、不建状态。
@@ -19,58 +19,18 @@ import type { PetRouteDeps, RouteInput } from './types.ts';
 import type { RouteResult } from '../http.ts';
 import { failResult, invalidJson, methodNotAllowed, okResult } from './result.ts';
 
-/** 会话交互领域：未命中返回 undefined，命中返回应答。 */
-export async function handleInteractionRoutes(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
-  const { configPaths, lock, lockBlocked, memeDirsFor, publishWhisper, requirePet, sleep, state, surfaceBlocked } =
-    deps;
-  const { body, method, rest, url } = input;
+type InteractionRouteDeps = Pick<
+  PetRouteDeps,
+  'configPaths' | 'lockBlocked' | 'memeDirsFor' | 'publishWhisper' | 'requirePet' | 'state' | 'surfaceBlocked'
+>;
 
-  // 占用锁：POST /lock?pet= 取锁 / 续期二合一（lockId 给了 = 续期，续期即心跳，丢了回 lock-lost），
-  // POST /lock/release?pet= 释放。一把锁、全有全无：占用期间除持锁者外全静音。
-  // 与 /playback 的分工：那个是「这次点播播完没有」的回执，这个是「这段时间归谁控制」的租约。
-  // 锁自己占一个叶子（pets.<id>.lock）：宿主停不掉正在播的视频，「完全静止」最终由渲染端执行。
-  // 失败一律 HTTP 200 + 失败实体；方法错与坏 JSON 由协议构造器给真实状态码。
-  if (rest === 'lock' || rest === 'lock/release') {
-    const isRelease = rest === 'lock/release';
-    if (method !== 'POST') return methodNotAllowed();
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(body ?? 'null');
-    } catch {
-      return invalidJson();
-    }
-    const o = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
-    try {
-      // pet 必填且必须真实存在（与 /anim、/broadcast 同一口径，见 requirePet）
-      // surface 只对取锁这一支校验：`/lock/release` 必须永远能成功（否则宠物中途被隐藏就撤不掉锁）
-      const who = requirePet(url.searchParams, () => readAllConfig(configPaths), { surface: !isRelease });
-      if (!who.ok) return who.res;
-      const petId = who.petId;
-      if (isRelease) {
-        const d = lock.release({ petId, lockId: o.lockId, force: o.force });
-        if (!d.ok) {
-          return failResult(d.reason, d.message, d.reason === 'lock-lost' ? { cause: d.cause } : undefined);
-        }
-        // 幂等：当前没有锁同样回 ok（「让锁消失」这个意图在空状态下已经成立）
-        return okResult({ ok: true });
-      }
-      const targetSurface = url.searchParams.get('activity') === 'baifan' ? 'web' : undefined;
-      const d = lock.acquire({ petId, lockId: o.lockId, ttl: o.ttl, targetSurface });
-      if (!d.ok) {
-        const extra: Record<string, unknown> = {};
-        if (d.reason === 'locked') extra.expiresAt = d.expiresAt; // 让对方知道何时能重试
-        if (d.reason === 'lock-lost') extra.cause = d.cause;
-        return failResult(d.reason, d.message, extra);
-      }
-      // 锁 = 第三方接管，所以取锁就把睡着的宠物叫醒：否则它会带着睡姿被指挥，
-      // 而且每条指令都要再走一次「持锁让路」的特判。唤醒只写一次叶子，渲染端照常播「起来」。
-      sleep.wake(petId, targetSurface);
-      return okResult({ ok: true, lockId: d.lockId, petId: d.petId, expiresAt: d.expiresAt });
-    } catch (e) {
-      // 配置读取失败等（安装损坏）→ 显式失败，不静默（与其他动作端点同一口径）
-      return failResult('generate-error', e instanceof Error ? e.message : String(e));
-    }
-  }
+/** 会话交互领域：未命中返回 undefined，命中返回应答。 */
+export async function handleInteractionRoutes(
+  deps: InteractionRouteDeps,
+  input: RouteInput,
+): Promise<RouteResult | undefined> {
+  const { configPaths, lockBlocked, memeDirsFor, publishWhisper, requirePet, state, surfaceBlocked } = deps;
+  const { body, method, rest, url } = input;
 
   // 碎碎念：POST /whisper?pet= 立即让桌宠新说一句，返回 {ok,text,image?}。文本照旧写进 S 的
   // pets.<id>.say（与命令气泡、对话回复同一个叶子），同时随响应带回。

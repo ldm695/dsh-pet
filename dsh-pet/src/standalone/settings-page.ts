@@ -7,9 +7,8 @@
  * @module dsh-pet/src/standalone/settings-page
  */
 import { CORNER_SET } from '../host/config/constants.ts';
-import { EDGE_PROVIDER, EDGE_PROVIDER_ID } from '../host/voice/builtin-edge.ts';
 import { limitedVoiceId } from '../host/voice/types.ts';
-import { VOICES, DEFAULT_VOICE } from '../host/voice/voices.ts';
+import { DEFAULT_VOICE, EDGE_PROVIDER_ID, EDGE_PROVIDER_NAME, VOICES } from '../host/voice/voices.ts';
 import { LOGO_URL } from '../shared/avatar.ts';
 import { DESKTOP_WINDOW_MODES, PET_DISPLAYS, PET_DISPLAY_PRIORITIES } from '../shared/config.ts';
 import { ROUTE_SEGMENT } from '../shared/constants.ts';
@@ -21,6 +20,7 @@ import { aiScript } from './settings-page/script/ai.ts';
 import { avatarScript } from './settings-page/script/avatar.ts';
 import { bootScript } from './settings-page/script/boot.ts';
 import { coreScript } from './settings-page/script/core.ts';
+import { dialogOverlayScript } from './settings-page/script/dialog-overlay.ts';
 import { globalsScript } from './settings-page/script/globals.ts';
 import { modelPickerScript } from './settings-page/script/model-picker.ts';
 import { overlayScript } from './settings-page/script/overlay.ts';
@@ -43,7 +43,7 @@ export const settingsScript = [
       id: limitedVoiceId(EDGE_PROVIDER_ID, voice.id),
       name: voice.name,
       tag: voice.tag,
-      provider: EDGE_PROVIDER.name,
+      provider: EDGE_PROVIDER_NAME,
     })),
     defaultVoice: limitedVoiceId(EDGE_PROVIDER_ID, DEFAULT_VOICE),
     fonts: FONT_PRESETS.map((preset) => preset.id),
@@ -61,6 +61,7 @@ export const settingsScript = [
   }),
   widgetsScript(),
   overlayScript(),
+  dialogOverlayScript(),
   avatarScript({ logoUrl: LOGO_URL, maxSide: AVATAR_MAX_SIDE_PX }),
   petCardScript(),
   petsScript(),

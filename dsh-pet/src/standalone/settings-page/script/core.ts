@@ -183,6 +183,8 @@ function updateSaveState() {
   const badge = byId('dirty');
   const button = byId('save-all');
   if (badge) badge.hidden = !dirty;
+  const status = byId('save-status');
+  if (dirty && status?.dataset.ok === 'true') setStatus(status, '');
   if (button) {
     button.disabled = !dirty || state.saving;
     button.textContent = state.saving ? '保存中…' : '保存';

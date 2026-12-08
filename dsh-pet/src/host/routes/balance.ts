@@ -12,8 +12,13 @@ import type { PetRouteDeps, RouteInput } from './types.ts';
 import type { RouteResult } from '../http.ts';
 import { failResult, methodNotAllowed, okResult } from './result.ts';
 
+type BalanceRouteDeps = Pick<
+  PetRouteDeps,
+  'configPaths' | 'lockBlocked' | 'refreshBalance' | 'requirePet' | 'surfaceBlocked'
+>;
+
 /** 余额领域：未命中返回 undefined，命中返回应答。 */
-export async function handleBalanceRoutes(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
+export async function handleBalanceRoutes(deps: BalanceRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
   const { configPaths, lockBlocked, refreshBalance, requirePet, surfaceBlocked } = deps;
   const { method, rest, url } = input;
 

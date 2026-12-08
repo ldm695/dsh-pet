@@ -8,13 +8,15 @@
  * @module dsh-pet/src/host/routes/sleep
  */
 import { readAllConfig } from '../config.ts';
-import { pickSleepNames, pickSleepText, sleepTextsOf } from '../sleep.ts';
+import { pickSleepNames, pickSleepText, sleepTextsOf } from '../sleep-selection.ts';
 import type { PetRouteDeps, RouteInput } from './types.ts';
 import type { RouteResult } from '../http.ts';
 import { failResult, methodNotAllowed, okResult } from './result.ts';
 
+type SleepRouteDeps = Pick<PetRouteDeps, 'configPaths' | 'lock' | 'requirePet' | 'sleep' | 'state'>;
+
 /** 睡觉领域：未命中返回 undefined，命中返回应答。 */
-export async function handleSleepRoutes(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
+export async function handleSleepRoutes(deps: SleepRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
   const { configPaths, lock, requirePet, sleep, state } = deps;
   const { method, rest, url } = input;
   // 两个分支各写一次与字面量的相等判断：check-openapi 按这种写法收集宿主实现的路由

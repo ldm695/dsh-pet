@@ -46,6 +46,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -80,18 +81,18 @@ class FetchError(RuntimeError):
 # 临时目录：gh 的 stdout 一律重定向到文件，不用管道
 # --------------------------------------------------------------------------
 def _make_tmpdir() -> Path:
-    """gh 输出的中转目录：就放在脚本自己旁边。
+    """为本次运行创建独立的 gh 输出中转目录。
 
-    不用系统临时目录：这个项目本来就所有文件同处一个目录，中间产物没必要丢到别处，
-    而且受限环境下 TEMP 可能指向不可写的沙箱目录。
+    目录放在脚本旁，避免受限环境下系统 TEMP 不可写；每次运行使用唯一子目录，
+    清理时不会误删其它工具或并行运行留下的文件。
 
     也刻意不用管道捕获 gh 的输出：
       1. stargazers 这类接口响应可能很大，管道缓冲区容易把进程卡住；
       2. 受限环境下进程间管道可能被禁止，重定向到普通文件更稳。
     """
-    d = Path(__file__).resolve().parent / ".tmp"
-    d.mkdir(parents=True, exist_ok=True)
-    return d
+    return Path(
+        tempfile.mkdtemp(prefix=".fetch-metrics-", dir=Path(__file__).resolve().parent)
+    )
 
 
 _TMPDIR = _make_tmpdir()

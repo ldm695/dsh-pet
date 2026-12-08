@@ -10,8 +10,13 @@ import { type RouteResult } from '../http.ts';
 import type { PetRouteDeps, RouteInput } from './types.ts';
 import { failResult, invalidJson, methodNotAllowed, okResult } from './result.ts';
 
+type PlaybackRouteDeps = Pick<PetRouteDeps, 'playback'>;
+
 /** 播放回执领域：未命中返回 undefined，命中返回应答。 */
-export async function handlePlaybackRoutes(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
+export async function handlePlaybackRoutes(
+  deps: PlaybackRouteDeps,
+  input: RouteInput,
+): Promise<RouteResult | undefined> {
   const { playback } = deps;
   const { body, method, rest, signal, url } = input;
 

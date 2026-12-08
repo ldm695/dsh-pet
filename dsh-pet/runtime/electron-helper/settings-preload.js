@@ -7,20 +7,24 @@ const { contextBridge, ipcRenderer } = require('electron');
  * no Node, filesystem, token, or general IPC surface reaches page code.
  */
 contextBridge.exposeInMainWorld('dshPetGrouping', {
-  refresh(intervalSec, theme, confineToScreen) {
-    return ipcRenderer.invoke('pet:grouping-center-refresh', { intervalSec, theme, confineToScreen });
+  refresh(intervalSec, theme, confineToScreen, groupingEnabled) {
+    return ipcRenderer.invoke('pet:grouping-center-refresh', { intervalSec, theme, confineToScreen, groupingEnabled });
   },
-  pick(intervalSec, theme, confineToScreen, fontFamily, applyToSettingsPage) {
+  pick(intervalSec, theme, confineToScreen, fontFamily, applyToSettingsPage, groupingEnabled) {
     return ipcRenderer.invoke('pet:grouping-center-pick', {
       intervalSec,
       theme,
       confineToScreen,
       fontFamily,
       applyToSettingsPage,
+      groupingEnabled,
     });
   },
   showCenter(fixedCenterEnabled, fixedCenter) {
     return ipcRenderer.invoke('pet:grouping-center-show', { fixedCenterEnabled, fixedCenter });
+  },
+  gather(options = {}) {
+    return ipcRenderer.invoke('pet:grouping-gather', options);
   },
 });
 

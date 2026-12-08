@@ -6,7 +6,7 @@
  * @module dsh-pet/src/shared/motion
  */
 import { randomBetween } from './pickers.ts';
-import { rectAtPoint, rectBottom, rectRight } from './displays.ts';
+import { rectAtPoint, rectBottom, rectRight } from './display-region.ts';
 import type { Corner, Rect } from './types.ts';
 
 /** 一次移动的几何参数（比例坐标）。 */

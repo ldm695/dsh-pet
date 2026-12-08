@@ -6,7 +6,6 @@
  */
 import { createFlight, type Flight, type FlightMetrics } from '../motion/flight.ts';
 import { createHaptics, type Haptics } from '../haptics.ts';
-import { canReadMotionSensors, shakeImpulse, subscribeShake, subscribeTilt, tiltGravity } from '../device-tilt.ts';
 import { createPositionFollow, type PositionFollow } from '../motion/position-follow.ts';
 import { createSquashDriver, type SquashDriver } from '../motion/squash.ts';
 import { createWalk, type Walk } from '../motion/walk.ts';
@@ -18,7 +17,10 @@ import type { PetCollisionSlot } from '../../../shared/physics.ts';
 import type { MoveTargets } from '../../../shared/move-targets.ts';
 import type { RuntimePet } from '../types.ts';
 import type * as ReactNS from 'react';
-import { containArtworkRect } from '../../../shared/pet-grouping.ts';
+import { containArtworkRect, isGroupingMovementAllowed } from '../../../shared/pet-grouping.ts';
+import { bindCardSensorMotion } from './sensor-motion.ts';
+import type { TiltSample } from '../device-tilt.ts';
+import { tiltGravity } from '../device-tilt.ts';
 
 /** 注入的 react 能力。 */
 export interface CardMotionRuntime {
@@ -228,8 +230,8 @@ export function createCardMotion(rt: CardMotionRuntime) {
     const flight = flightRef.current;
 
     /** 体感：采样与中性姿态；关掉倾斜时两个都清空，下次再开重新标定。 */
-    const tiltSampleRef = useRef<{ beta: number; gamma: number } | null>(null);
-    const tiltBaselineRef = useRef<{ beta: number; gamma: number } | null>(null);
+    const tiltSampleRef = useRef<TiltSample | null>(null);
+    const tiltBaselineRef = useRef<TiltSample | null>(null);
 
     /** 从给定左上角与初速起飞；先停弹簧跟随与走位，免得两套运动同时改位置。 */
     const startThrow = (px: number, py: number, vx: number, vy: number): void => {
@@ -263,47 +265,39 @@ export function createCardMotion(rt: CardMotionRuntime) {
     const applyVelocityRef = useRef<(vx: number, vy: number, mode: 'set' | 'add') => void>(() => {});
     applyVelocityRef.current = applyVelocity;
 
-    // 传感器订阅只建一次：两个开关与物理参数每次回调现读，避免重订阅。
-    useEffect(() => {
-      if (!canReadMotionSensors()) return;
-      const offTilt = subscribeTilt((sample) => {
-        if (cfgRef.current.physics?.tiltGravity !== true) {
-          tiltSampleRef.current = null;
-          tiltBaselineRef.current = null;
-          // 关掉开关时立刻收手：常驻模式若还在跑，会继续按朝下的重力往下掉。
-          // 只停常驻——无条件 stop 会把正在飞的抛掷一起按掉，而传感器采样是持续不断的。
-          if (flight.isHeld()) {
-            flight.stop();
-            const current = boxRef.current;
-            if (current) placeTarget(current);
-          }
-          return;
-        }
-        if (tiltBaselineRef.current === null) tiltBaselineRef.current = sample;
-        tiltSampleRef.current = sample;
-        if (live.current.drag.isActive() || flight.isFlying()) return;
-        // 只有真的倾斜了才起步：平放时每帧都起/停会长跑一个停不下来的空循环。
-        const gravity = cfgRef.current.physics?.gravity ?? 0;
-        const vector = tiltGravity(sample, tiltBaselineRef.current, gravity);
-        if (vector.gx === 0 && vector.gy === 0) return;
-        // 起步前先让走位与跟随松手：两套驱动同时写 left/top 会抖，互撞读的盒子也会被写乱。
-        stopMove();
-        moveTargets.suspend(petId);
-        flight.startHeld();
-      });
-      const offShake = subscribeShake((ax, ay, az) => {
-        const physics = cfgRef.current.physics;
-        if (physics?.shakeThrow !== true) return;
-        if (live.current.drag.isActive()) return;
-        const impulse = shakeImpulse(ax, ay, az, physics.throwPower ?? 1);
-        if (impulse !== null) applyVelocityRef.current(impulse.vx, impulse.vy, 'add');
-      });
-      return () => {
-        offTilt();
-        offShake();
-        flight.stop();
+    const moveTargetAt = (center: { x: number; y: number }, size = motionRef.current.size) => {
+      const fixed = cfgRef.current.webFixedEnabled === true;
+      return {
+        x: center.x,
+        y: center.y,
+        size,
+        groupEligible: isGroupingMovementAllowed(cfgRef.current, 'web'),
+        fixed,
+        artRect: artworkRectAt(center),
       };
-      // eslint-disable-next-line react-hooks/exhaustive-deps -- 订阅只建一次；开关、物理参数与驱动实例都经 ref 现读
+    };
+
+    const placeTarget = (box: { x: number; y: number }): void => {
+      const { halfW, halfH, size } = motionRef.current;
+      moveTargets.place(petId, moveTargetAt({ x: box.x + halfW, y: box.y + halfH }, size));
+    };
+    const suspendTargets = (): void => moveTargets.suspend(petId);
+
+    // 传感器订阅只建一次；监听与卸载归传感器绑定模块，仍现读开关和物理参数。
+    useEffect(() => {
+      return bindCardSensorMotion({
+        applyVelocityRef,
+        box: () => boxRef.current,
+        flight,
+        isDragging: () => live.current.drag.isActive(),
+        physics: () => cfgRef.current.physics,
+        placeTarget,
+        stopMove,
+        suspendTarget: suspendTargets,
+        tiltBaselineRef,
+        tiltSampleRef,
+      });
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- 监听只建一次，实时状态通过 refs 与驱动闭包读取
     }, []);
 
     const posFollowRef = useRef<PositionFollow | null>(null);
@@ -324,14 +318,10 @@ export function createCardMotion(rt: CardMotionRuntime) {
         posFollowRef.current?.stop();
       },
       onTarget: (position) =>
-        moveTargets.place(petId, {
-          x: position.rx * window.innerWidth,
-          y: position.ry * window.innerHeight,
-          size: motionRef.current.size,
-          groupEligible: cfgRef.current.webHorizontalOnly !== true && cfgRef.current.webFixedEnabled !== true,
-          fixed: cfgRef.current.webFixedEnabled === true,
-          artRect: artworkRectAt({ x: position.rx * window.innerWidth, y: position.ry * window.innerHeight }),
-        }),
+        moveTargets.place(
+          petId,
+          moveTargetAt({ x: position.rx * window.innerWidth, y: position.ry * window.innerHeight }),
+        ),
     });
     const posFollow = posFollowRef.current;
 
@@ -372,32 +362,10 @@ export function createCardMotion(rt: CardMotionRuntime) {
 
     const center = (): { x: number; y: number } => ({ x: currentCenterX(), y: currentCenterY() });
 
-    const placeTarget = (box: { x: number; y: number }): void => {
-      const { halfW, halfH, size } = motionRef.current;
-      moveTargets.place(petId, {
-        x: box.x + halfW,
-        y: box.y + halfH,
-        size,
-        groupEligible: cfgRef.current.webHorizontalOnly !== true && cfgRef.current.webFixedEnabled !== true,
-        fixed: cfgRef.current.webFixedEnabled === true,
-        artRect: artworkRectAt({ x: box.x + halfW, y: box.y + halfH }),
-      });
-    };
-    const suspendTargets = (): void => moveTargets.suspend(petId);
     useEffect(() => {
       // 运行中开启网页固定时立刻停掉已在排队或行进中的走位，避免保存后还走完当前段。
       if (fixedEnabled) walkRef.current?.stop();
-      moveTargets.update(
-        petId,
-        {
-          ...center(),
-          size: motionRef.current.size,
-          groupEligible: cfgRef.current.webHorizontalOnly !== true && cfgRef.current.webFixedEnabled !== true,
-          fixed: cfgRef.current.webFixedEnabled === true,
-          artRect: artworkRectAt(center()),
-        },
-        true,
-      );
+      moveTargets.update(petId, moveTargetAt(center()), true);
       return () => moveTargets.remove(petId);
       // `center` / `artworkRectAt` read mutable refs and the root callback only dereferences rootRef; the effect is keyed to target identity and config.
       // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -406,30 +374,12 @@ export function createCardMotion(rt: CardMotionRuntime) {
       const position = card.state.customPos;
       if (!position) {
         const { x, y } = center();
-        moveTargets.update(
-          petId,
-          {
-            x,
-            y,
-            size: motionRef.current.size,
-            groupEligible: cfgRef.current.webHorizontalOnly !== true && cfgRef.current.webFixedEnabled !== true,
-            fixed: cfgRef.current.webFixedEnabled === true,
-            artRect: artworkRectAt({ x, y }),
-          },
-          true,
-        );
+        moveTargets.update(petId, moveTargetAt({ x, y }), true);
         return;
       }
       moveTargets.update(
         petId,
-        {
-          x: position.rx * window.innerWidth,
-          y: position.ry * window.innerHeight,
-          size: motionRef.current.size,
-          groupEligible: cfgRef.current.webHorizontalOnly !== true && cfgRef.current.webFixedEnabled !== true,
-          fixed: cfgRef.current.webFixedEnabled === true,
-          artRect: artworkRectAt({ x: position.rx * window.innerWidth, y: position.ry * window.innerHeight }),
-        },
+        moveTargetAt({ x: position.rx * window.innerWidth, y: position.ry * window.innerHeight }),
         true,
       );
       // These adapters read current geometry/config from refs; customPos is the position change that requires refreshing this target.

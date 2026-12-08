@@ -7,7 +7,12 @@
  */
 import { pick, pickSlot, rollKind } from '../../../shared/pickers.ts';
 import type { SleepState } from '../../../shared/state.ts';
-import { WORK_STATUS_INDEX, workStatusSlotIncludes } from '../../../shared/work-status.ts';
+import {
+  isTerminalWorkStatus,
+  isWorkingOverlapProtectedState,
+  WORK_STATUS_INDEX,
+  workStatusSlotIncludes,
+} from '../../../shared/work-status.ts';
 import { decideNextAnimation } from '../animation/next-animation.ts';
 import { createSleepMachine } from './sleep-machine.ts';
 import type { CardHub } from './hub.ts';
@@ -66,7 +71,21 @@ export function createAnimationFlow(rt: AnimationFlowRuntime) {
     // （视频还在睡姿、菜单却显示「睡觉」，点它也不叫醒）。
     const machineRef = useRef<ReturnType<typeof createSleepMachine> | null>(null);
     const sleep = (): ReturnType<typeof createSleepMachine> =>
-      (machineRef.current ??= createSleepMachine(hub, pickNext, log));
+      (machineRef.current ??= createSleepMachine(
+        {
+          petId: () => hub.cfg().id,
+          stopMotion: () => hub.stopMotion(),
+          hideWorkBubble: () => hub.bubbles.hideWork(),
+          setSleepingForRelocation: (sleeping) => hub.setSleepingForRelocation(sleeping),
+          play: (name, once) => {
+            hub.card.actions.setOnce(once);
+            hub.card.actions.setAnim(name);
+            hub.card.actions.bumpSeq();
+          },
+        },
+        pickNext,
+        log,
+      ));
     /** 此刻是否在睡（含两段过渡）。 */
     const sleeping = (): boolean => sleep().sleeping();
     /** 当前睡觉阶段；醒着为 null。 */
@@ -81,7 +100,7 @@ export function createAnimationFlow(rt: AnimationFlowRuntime) {
       // 睡觉期间不恢复档位动画：工作状态照旧在跑，但睡着就是不看不听。
       if (sleeping()) return false;
       const ws = workStatusRef.current;
-      if (!ws || !ws.state || ws.state === 'success' || ws.state === 'error') return false;
+      if (!ws || !ws.state || isTerminalWorkStatus(ws.state)) return false;
       const pool = hub.anims().events?.workStatus;
       if (!pool || pool.length === 0) return false;
       const idx = WORK_STATUS_INDEX[ws.state];
@@ -125,7 +144,7 @@ export function createAnimationFlow(rt: AnimationFlowRuntime) {
       let kind = rollKind(roll, hub.cfg().animationWeights, { fixed: hub.cfg().webFixedEnabled });
       // 让位在下一次自主动画决策时优先尝试；固定、睡觉、工作和锁定仍由原门禁控制。
       const status = workStatusRef.current?.state;
-      const working = Boolean(status && status !== 'success' && status !== 'error');
+      const working = isWorkingOverlapProtectedState(status);
       const yielding = hub.needsRelocation() && !hub.cfg().webFixedEnabled && !working;
       if (yielding) kind = 'move';
       // 占用中返回 true（已有移动在跑），无法移动返回 false。
@@ -160,7 +179,7 @@ export function createAnimationFlow(rt: AnimationFlowRuntime) {
       if (sleep().consumeEnded()) return;
       if (cue.kind === 'ignore') return;
       const endedStatus = workStatusRef.current?.state;
-      const workingBusy = Boolean(endedStatus && endedStatus !== 'success' && endedStatus !== 'error');
+      const workingBusy = isWorkingOverlapProtectedState(endedStatus);
       if (hub.needsImmediateRelocation() && !hub.cfg().webFixedEnabled && !hub.sleeping() && !workingBusy) {
         pickNext();
         return;

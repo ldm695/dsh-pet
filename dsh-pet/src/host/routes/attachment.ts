@@ -12,11 +12,16 @@ import type { PetImageLocator, PetImageSink } from '../image-attachment.ts';
 import type { PetRouteDeps, RouteInput } from './types.ts';
 import type { RouteResult } from '../http.ts';
 
+type AttachmentRouteDeps = Pick<PetRouteDeps, 'optionalService'>;
+
 /** 附件 id 的合法形状（与宿主附件服务同一规则）：`sha256:` + 64 位小写 hex。 */
 const ATTACHMENT_ID = /^sha256:[a-f0-9]{64}$/;
 
 /** 取图领域：未命中返回 undefined，命中返回应答。 */
-export async function handleAttachmentRoutes(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
+export async function handleAttachmentRoutes(
+  deps: AttachmentRouteDeps,
+  input: RouteInput,
+): Promise<RouteResult | undefined> {
   const { method, rest, url } = input;
   if (rest === 'attachment') {
     if (method !== 'GET') return { kind: 'text', status: 405, body: 'dsh-pet: method not allowed' };

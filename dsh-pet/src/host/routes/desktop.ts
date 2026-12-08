@@ -9,8 +9,10 @@ import type { PetRouteDeps, RouteInput } from './types.ts';
 import type { RouteResult } from '../http.ts';
 import { failResult, methodNotAllowed, okResult } from './result.ts';
 
+type DesktopRouteDeps = Pick<PetRouteDeps, 'log' | 'optionalService' | 'requestRestart'>;
+
 /** 桌面端生命周期领域：未命中返回 undefined，命中返回应答。 */
-export async function handleDesktopRoutes(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
+export async function handleDesktopRoutes(deps: DesktopRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
   const { log, optionalService, requestRestart } = deps;
   const { method, rest } = input;
 

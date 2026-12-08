@@ -3,12 +3,14 @@
  *
  * 取 GET https://api.deepseek.com/user/balance 后按币种逐条搬出 balance_infos；
  * 只取首条会让后面的币种凭空消失。金额原样透传，不按赠送加充值重算。
- * 档位基准与峰谷取自 ./deepseek-common.ts；重试与校验细节统一走 ./internal.ts。
+ * 余额基准取自 ./deepseek-common.ts，峰谷计价取自 ./deepseek-pricing.ts；重试与校验细节统一走 ./internal.ts。
  *
  * @module dsh-pet/src/host/balance/providers/deepseek-official
  */
-import { deepseekFullBalance, deepseekPricingTier } from '../deepseek-common.ts';
-import { fetchWithRetry, obj, str } from '../internal.ts';
+import { deepseekFullBalance } from '../deepseek-common.ts';
+import { deepseekPricingTier } from '../deepseek-pricing.ts';
+import { recordOf as obj } from '../../response-fields.ts';
+import { fetchWithRetry, str } from '../internal.ts';
 import type { BalanceProvider } from '../types.ts';
 
 /** 官方 API Key 路由的 id；独立模式据此判断余额那把 key 是不是 DeepSeek 的。 */

@@ -12,8 +12,10 @@ import { SURFACE_TEXT, displayCovers, normalizeSurface, type Surface } from '../
 import { type RouteResult } from '../http.ts';
 import { failResult } from '../routes/result.ts';
 import { findPetInstance, readAllConfig } from '../config.ts';
-import { pickSleepNames, pickSleepText, SleepStore, sleepTextsOf } from '../sleep.ts';
+import { SleepStore } from '../sleep.ts';
+import { pickSleepNames, pickSleepText, sleepTextsOf } from '../sleep-selection.ts';
 import { RuntimeMemoryStore } from '../runtime-memory.ts';
+import { lookupRequestedPet, parseRequestedPetId } from '../requested-pet.ts';
 import type { HostSetup } from './setup.ts';
 
 /** 宠物定位与访问守卫的输入：装配期对象与更早的工厂。 */
@@ -151,8 +153,9 @@ export function createPetLookup(deps: PetLookupInput) {
       ok: false,
       res: failResult(reason, message),
     });
-    const petId = String(params.get('pet') ?? '').trim();
-    if (!petId) return fail('pet-required', 'pet 必填：要指定操作哪只桌宠');
+    const parsedPet = parseRequestedPetId(params.get('pet'));
+    if (!parsedPet.ok) return fail(parsedPet.reason, parsedPet.message);
+    const { petId } = parsedPet;
     // surface 分两步：参数级校验在读盘之前（必然失败的请求不碰磁盘），显示模式校验在找到宠物之后。
     let want: Surface | null = null;
     if (opts?.surface === true) {
@@ -162,8 +165,8 @@ export function createPetLookup(deps: PetLookupInput) {
     }
     // 一次查找同时给出「存在性」与「所属条目」（entry 即素材根，/chat 读记忆分桶要用）+ 条目配置
     // （/chat 取 chatMemoryRounds 要用）——调用方拿到的就是校验时那份快照里的值，不必再查一次。
-    const found = findPetInstance(cfg(), petId);
-    if (!found) return fail('unknown-pet', '没有这只桌宠：' + petId);
+    const found = lookupRequestedPet(cfg(), petId);
+    if (!found.ok) return fail(found.reason, found.message);
     if (want !== null) {
       const mismatch = surfaceMismatch(found.pet, petId, want);
       if (mismatch) return { ok: false, res: mismatch };

@@ -8,36 +8,6 @@
  */
 'use strict';
 
-// 左键 + 修饰键 = 「呼出 DSH」的快捷键。Windows / Linux 用 Ctrl；macOS 上 Ctrl+左键是系统右键
-// （先触发 contextmenu、拿不到 click），所以改用 Cmd。快捷键文案按平台取，判定统一走 isOpenShortcut。
-const OPEN_SHORTCUT_HINT = /Mac/i.test(navigator.platform || navigator.userAgent) ? 'Cmd+左键' : 'Ctrl+左键';
-/** 本次点击是否按住了「呼出 DSH」的修饰键（Ctrl / Cmd） */
-const isOpenShortcut = (e) => !!(e && (e.ctrlKey || e.metaKey));
-
-// 点击音效：与浏览器端同一套参数（单例 audio、音量 0.5、100ms 节流、失败静默）。
-// 复用素材通道：bridge 模式由主进程取回音频，普通模式仍走 HTTP。
-const CLICK_SOUND_URL = BASE + '/sound/click-duck.wav';
-const CLICK_SOUND_VOLUME = 0.5;
-const CLICK_SOUND_THROTTLE_MS = 100;
-let clickAudio = null;
-let lastClickSoundAt = 0;
-const playClickSound = () => {
-  // 开关来自成品配置 main.clickSoundEnabled（renderer.js 的 loadConfig 带入）；缺失一律静音
-  if (!config || config.clickSoundEnabled !== true) return;
-  const now = Date.now();
-  if (now - lastClickSoundAt < CLICK_SOUND_THROTTLE_MS) return;
-  lastClickSoundAt = now;
-  try {
-    clickAudio = clickAudio || new Audio(CLICK_SOUND_URL);
-    clickAudio.volume = CLICK_SOUND_VOLUME;
-    clickAudio.currentTime = 0;
-    const p = clickAudio.play();
-    if (p && typeof p.catch === 'function') p.catch(() => {});
-  } catch {
-    /* 音频不可用：静默忽略 */
-  }
-};
-
 // 单只宠物：行为与浏览器 PetCard 一致，纯逻辑来自 src/shared
 class PetSprite {
   constructor(pet, options = {}) {
@@ -65,19 +35,8 @@ class PetSprite {
     // 左右透明边余量（视频盒内宠物身体居中）：让边界按身体贴边——宠物能走到屏幕边缘，但身体永不越界。
     this.sideAllow = (S.HIT_BOX.x0 / 640) * this.size;
     window.__dshPetDebug.sideAllow = this.sideAllow;
-    // 窗口四周外扩：左右下 = WINDOW_MARGIN_RATIO×宠物尺寸；上边距按气泡与待办面板的最大高度算——
-    // 两者都锚字号、窗口余量锚宠物，宠物变小或字号固定时半只宠物的余量装不下，顶端会被窗口上沿切掉。
-    // 余量透明且点击穿透，加高没有副作用；但它自此不再四边相等，所以命中区要由主进程按上报值算。
-    const m = this.size * WINDOW_MARGIN_RATIO;
     const fontConf = pet.font || config.font || S.DEFAULT_FONT;
-    this.margin = CONFIG.stageMode
-      ? { t: 0, r: 0, b: 0, l: 0 }
-      : {
-          t: Math.max(m, S.bubbleTopMarginPx(fontConf, this.size), S.todoPanelTopMarginPx(fontConf, this.size)),
-          r: m,
-          b: m,
-          l: m,
-        };
+    this.margin = this.initialWindowMargin(fontConf);
     // 本体在窗口内的偏移：不钳制时等于上面的余量，窗口被系统钳回工作区时变大（见 fitWindow）。
     // 所有「窗口原点 = 本体位置 − 偏移」的推导都必须用它，不能再直接减 margin。
     this.winOffset = { x: this.margin.l, y: this.margin.t };
@@ -94,9 +53,10 @@ class PetSprite {
     this.confineToScreen = pet.confineToScreen === true || config.confineToScreen === true;
     // 素材根按 assetRoot（文件宠物 = 配置文件前缀，多实例共享同一素材目录）或宠物 id 回落
     this.assetRoot = pet.assetRoot || pet.id;
-    this.assetBase = BASE + '/thumb/' + encodeURIComponent(this.assetRoot) + '/';
+    this.assetBase = S.animationAssetBaseUrl(BASE, this.assetRoot, pet.id);
 
     this.initPlayback(pet);
+    this.initPose(pet);
     this.initMotion();
     this.initPanels();
     this.buildDom();
@@ -109,6 +69,7 @@ class PetSprite {
     this.pending = null;
     this.moveTargetsUnsubscribe?.();
     this.groupCenterOverrideUnsubscribe?.();
+    this.groupingGatherUnsubscribe?.();
     this.flightStatesUnsubscribe?.();
     this.petHitUnsubscribe?.();
     this.ac.abort();
@@ -156,84 +117,6 @@ class PetSprite {
     this.el?.remove?.();
   }
 
-  /** 从稳定运行记忆直接进入睡眠循环，不播放入睡过渡。 */
-  restoreSleep(set) {
-    if (!set || !set.loop) return;
-    this.sleeping = true;
-    this.setMoveTargetSleeping(true);
-    this.sleepSet = { start: set.start, loop: set.loop, end: set.end };
-    this.sleepPhase = 'loop';
-    this.stopMove();
-    if (this.workTimer !== null) window.clearTimeout(this.workTimer);
-    this.workTimer = null;
-    this.workOn = false;
-    this.renderBubble();
-    this.switchTo(set.loop, false);
-  }
-
-  get facing() {
-    return this._facing;
-  }
-
-  set facing(next) {
-    const value = next === 'right' ? 'right' : 'left';
-    if (this._facing === value) return;
-    this._facing = value;
-    this.markPoseDirty();
-  }
-
-  get facingY() {
-    return this._facingY;
-  }
-
-  set facingY(next) {
-    const value = next === 'up' ? 'up' : 'down';
-    if (this._facingY === value) return;
-    this._facingY = value;
-    this.markPoseDirty();
-  }
-
-  /** 实况变了 → 交给节流器（连续变化被合并成一次冲刷） */
-  markPoseDirty() {
-    if (this.disposed) return;
-    if (this.poseTimer !== null) return;
-    this.poseTimer = window.setTimeout(() => {
-      this.poseTimer = null;
-      if (this.disposed) return;
-      void this.reportPose();
-    }, POSE_THROTTLE_MS);
-  }
-
-  /** 立即冲刷待上报的姿态记忆（拖拽落位、外部移窗、配置热重载前调用）。 */
-  flushPose() {
-    if (this.poseTimer !== null) {
-      clearTimeout(this.poseTimer);
-      this.poseTimer = null;
-    }
-    if (this.disposed) return Promise.resolve(false);
-    return this.reportPose();
-  }
-
-  /**
-   * 把当前实况推给宿主（`POST /pose/report`）。读的是当前值，所以节流窗口内的连续变化只留最后一帧。
-   *
-   * 坐标与 POST /position 同一口径：宠物中心的归一化 0~1，基准是所有屏并集的外接矩形（VIEW）；
-   * 不这样读回来的值就喂不回 /position。
-   */
-  reportPose() {
-    if (this.disposed || !this.pos) return Promise.resolve(false); // 还没摆过位（position() 首次调用前）：不报，免得推 0,0
-    const body = {
-      x: (this.pos.x + this.halfW) / VIEW.w,
-      y: (this.pos.y + this.halfH) / VIEW.h,
-      facing: this._facing,
-      facingY: this._facingY,
-    };
-    return S.postAction(POSE_REPORT_URL + '?pet=' + encodeURIComponent(this.pet.id), body).then((ok) => {
-      if (!ok) console.warn('[dsh-pet] 实况上报未送达 pet=' + this.pet.id);
-      return ok;
-    });
-  }
-
   sendBounds(px, py, options = null) {
     if (this.disposed) return;
     this.pos = { x: Math.round(px), y: Math.round(py) };
@@ -255,152 +138,6 @@ class PetSprite {
     this.markPoseDirty();
   }
 
-  // 角落/边距 → 本体位置；拖拽后按会话内位置（比例）还原。
-  // 边界只由 sendBounds 的窗口落位负责，且与网页端同一条规则：命中区至少留 24px 在屏幕内，其余可挂出去。
-  position() {
-    const W = VIEW.w;
-    const H = VIEW.h;
-    let x;
-    let y;
-    if (this.customPos) {
-      x = this.customPos.rx * W - this.halfW;
-      y = this.customPos.ry * H - this.halfH;
-    } else {
-      // 角落取主屏而不是外接矩形：不规则多屏布局下外接矩形的角落可能不属于任何显示器，
-      // 配了该角落的宠物会开机即隐身。
-      const anchor = S.anchorPixel({
-        corner: this.pet.position.corner,
-        // marginX/marginY 是配置里的绝对像素：页面级缩放已统一放大整窗，配置值不再乘 scale
-        marginX: this.pet.position.marginX,
-        // macOS 顶部边距对齐身体命中盒，扣掉动画画布头顶留白。
-        marginY:
-          this.pet.position.marginY -
-          (this.pet.position.corner.startsWith('top-') ? this.size * CONFIG.topInsetRatio : 0),
-        size: this.size,
-        W,
-        H,
-        area: PRIMARY_AREA || undefined,
-      });
-      x = anchor.x;
-      y = anchor.y;
-      // 纵坐标偏移为 0 时保持初始角落贴合工作区边界，避免 Math.round 向上进 0.5px 顶出屏幕底边触发边缘回归
-      if (this.pet.position.marginY >= 0 && PRIMARY_AREA) {
-        if (this.pet.position.corner.startsWith('bottom-')) {
-          y = Math.min(y, Math.floor(PRIMARY_AREA.y + PRIMARY_AREA.height - this.height));
-        } else if (this.pet.position.corner.startsWith('top-') && Math.round(y) + this.hitRect.y < PRIMARY_AREA.y) {
-          y = Math.ceil(PRIMARY_AREA.y - this.hitRect.y);
-        }
-      }
-    }
-    this.sendBounds(x, y);
-    this.reportMoveTarget();
-    this.startDisplayContainmentMove();
-  }
-
-  /** 抛掷空间（逐屏 AABB）。AREAS/PANELS 变化时由 relayout() 置空重建——飞行中每帧重算太浪费 */
-  throwSpaceOf() {
-    if (!this.space || this.space.areas !== AREAS || this.space.panels !== PANELS) {
-      this.space = S.throwSpace({ areas: AREAS, panels: PANELS, size: this.size, sideAllow: this.sideAllow });
-      for (const b of this.space.bounds) b.minY -= this.size * CONFIG.topInsetRatio;
-    }
-    return this.space;
-  }
-
-  /**
-   * 显示器几何变化后就地重挂：抛掷空间作废，并把宠物从可能变成空洞的位置拉回可见区。
-   * 拖拽中不动它（用户正握着），飞行中也不动（下一帧物理会按新边界夹取）。
-   *
-   * 角落模式的位置是声明式的：每次都按新主屏工作区、配置角落与边距重算，夹取结果绝不写成位置——
-   * 远程桌面接入会先给一块临时大屏再收窄，写下去就把「跟角落」变成「锁在右边缘」。
-   * 自定义位置才按视口比例重算，保住世界坐标。
-   */
-  relayout(prevView, prevTopology = null) {
-    this.space = null;
-    if (this.menuOpen && typeof this.menuClose === 'function') this.menuClose();
-    if (this.dragState.active || this.throwRef !== null) {
-      // 拖拽或飞行途中若虚拟桌面原点平移（如左/上屏增减），同步平移坐标避免瞬移跳屏
-      const dx = (prevView ? prevView.x : VIEW.x) - VIEW.x;
-      const dy = (prevView ? prevView.y : VIEW.y) - VIEW.y;
-      if (dx !== 0 || dy !== 0) {
-        if (this.pos) this.pos = { x: this.pos.x + dx, y: this.pos.y + dy };
-        if (this.dragState.active) {
-          this.dragState.petX += dx;
-          this.dragState.petY += dy;
-          if (Number.isFinite(this.dragState.anchorX)) this.dragState.anchorX += dx;
-          if (Number.isFinite(this.dragState.anchorY)) this.dragState.anchorY += dy;
-          if (this.dragTarget) this.dragTarget = { x: this.dragTarget.x + dx, y: this.dragTarget.y + dy };
-        }
-        if (this.throwState) {
-          this.throwState.x += dx;
-          this.throwState.y += dy;
-        }
-      }
-      return;
-    }
-    const interruptedMove = this.stopMove();
-    if (!this.pos) {
-      // 还没摆过位（position() 首次调用前）：没有旧位置可守恒，直接按新几何定位
-      this.position();
-      if (interruptedMove && !this.hasActiveMove?.()) this.recoverInterruptedMove?.();
-      return;
-    }
-    if (this.customPos) {
-      const from = prevView || VIEW;
-      const centerOld = { x: this.pos.x + this.halfW, y: this.pos.y + this.halfH };
-      const nextTopology = S.groupingTopologySignature(AREAS);
-      const res = S.resolveTopologyRelayout({
-        centerOld,
-        fromView: from,
-        toView: VIEW,
-        areas: AREAS,
-        prevTopology,
-        nextTopology,
-        anchor: this.topologyAnchor,
-        insetHalfW: this.pet.desktopFixedEnabled === true ? this.halfW : this.halfW + Math.round(this.size * 0.25),
-        insetHalfH:
-          this.pet.desktopFixedEnabled === true
-            ? this.halfH
-            : Math.max(this.halfH + this.bottomPad, Math.round(this.size * 0.35)),
-      });
-      this.topologyAnchor = res.nextAnchor;
-      this.customPos = { rx: res.center.x / VIEW.w, ry: res.center.y / VIEW.h };
-    }
-    this.position();
-    if (interruptedMove && !this.hasActiveMove?.()) {
-      this.recoverInterruptedMove?.();
-    }
-  }
-
-  /**
-   * 外部脚本或系统直接移动了原生窗口：同步内存坐标与自定义位置，避免下次拖拽或漫游从旧位置起算。
-   */
-  applyExternalMove(bounds) {
-    if (!bounds || !this.pos) return;
-    if (this.dragState.active || this.throwRef !== null) return;
-    const x = Number(bounds.x);
-    const y = Number(bounds.y);
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-    const interruptedMove = this.stopMove();
-    this.topologyAnchor = null;
-    const nextX = Math.round(toLocal(x) - VIEW.x + this.winOffset.x);
-    const nextY = Math.round(toLocal(y) - VIEW.y + this.winOffset.y);
-    this.pos = { x: nextX, y: nextY };
-    if (VIEW.w > 0 && VIEW.h > 0) {
-      this.customPos = {
-        rx: (nextX + this.halfW) / VIEW.w,
-        ry: (nextY + this.halfH) / VIEW.h,
-      };
-    }
-    window.__dshPetDebug.dragPos = { x: this.pos.x, y: this.pos.y };
-    this.reportWindow(this.fitWindow());
-    if (this.tipOn) this.renderTip();
-    void this.flushPose();
-    this.reportMoveTarget();
-    if (interruptedMove && !this.hasActiveMove?.()) {
-      this.recoverInterruptedMove?.();
-    }
-  }
-
   currentCenterX() {
     if (this.customPos) return this.customPos.rx * VIEW.w;
     return this.pos.x + this.halfW;
@@ -408,42 +145,5 @@ class PetSprite {
   currentCenterY() {
     if (this.customPos) return this.customPos.ry * VIEW.h;
     return this.pos.y + this.halfH;
-  }
-
-  /**
-   * 播放回执上报：把这一段点播的真实状态告诉宿主。
-   *
-   * 只对第三方点播（带 playbackId）上报，自播动画不报——宿主只知道「受理了」，动画在这里播，
-   * 只有这里知道播没播完。postAction 从不抛异常，这里加一层 then 只为留排障日志。
-   */
-  reportPlayback(playbackId, status, reason) {
-    if (!playbackId) return;
-    const body = reason ? { status, reason } : { status };
-    void S.postAction(BASE + '/playback/' + encodeURIComponent(playbackId) + '/report', body).then((ok) => {
-      if (!ok) console.warn('[dsh-pet] 播放回执未送达 pet=' + this.pet.id + ' id=' + playbackId + ' status=' + status);
-    });
-  }
-
-  // 可见夹取矩形：以宠物所在那块屏为界，返回窗口局部坐标；可见区太小则返回 null
-  visibleClampRect() {
-    // 比较双方都用屏幕坐标，返回的夹取矩形是窗口局部坐标。夹取用宠物所在的那块屏而不是外接矩形：
-    // 后者含空洞，按它夹菜单会伸进不属于任何显示器的区域。
-    const area = S.resolveRect(WORK_AREAS, this.pos.x + this.halfW, this.pos.y + this.halfH);
-    if (!area) return null;
-    if (CONFIG.stageMode) return this.stageVisibleClampRect?.(area) ?? null;
-    const winX = this.pos.x + VIEW.x - this.winOffset.x;
-    const winY = this.pos.y + VIEW.y - this.winOffset.y;
-    const winW = window.innerWidth;
-    const winH = window.innerHeight;
-    const ax = area.x + VIEW.x;
-    const ay = area.y + VIEW.y;
-    const vx0 = Math.max(ax, winX);
-    const vy0 = Math.max(ay, winY);
-    const vx1 = Math.min(ax + area.width, winX + winW);
-    const vy1 = Math.min(ay + area.height, winY + winH);
-    const w = vx1 - vx0;
-    const h = vy1 - vy0;
-    if (w < 40 || h < 40) return null;
-    return { x: vx0 - winX, y: vy0 - winY, w, h };
   }
 }

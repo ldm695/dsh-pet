@@ -8,10 +8,10 @@
 import { registerVoiceProvider, resolveVoice } from './registry.ts';
 import { synthesize } from './edge.ts';
 import { limitedVoiceId, type VoiceProvider } from './types.ts';
-import { DEFAULT_VOICE, VOICES } from './voices.ts';
+import { DEFAULT_VOICE, EDGE_PROVIDER_ID, EDGE_PROVIDER_NAME, VOICES } from './voices.ts';
 
-/** 内置实现的 id；配置里的音色写作 `edge/<音色>`。 */
-export const EDGE_PROVIDER_ID = 'edge';
+/** 内置实现 id；保留在适配器入口导出，供既有宿主调用方使用。 */
+export { EDGE_PROVIDER_ID };
 
 /**
  * 内置实现的单次合成上限（ms）。
@@ -24,8 +24,7 @@ const EDGE_TIMEOUT_MS = 28_000;
 /** 内置实现：四个中文音色，其余字段全走契约缺省（mp3、无额外元数据）。 */
 export const EDGE_PROVIDER: VoiceProvider = {
   id: EDGE_PROVIDER_ID,
-  // 分组标题用品牌写法；id 仍是小写 kebab-case，两者不必一致
-  name: 'Edge',
+  name: EDGE_PROVIDER_NAME,
   voices: VOICES.map((voice) => ({ id: voice.id, name: voice.name, tag: voice.tag })),
   format: 'mp3',
   timeoutMs: EDGE_TIMEOUT_MS,

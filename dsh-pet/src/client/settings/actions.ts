@@ -11,6 +11,8 @@ import { makeUiKit } from './ui.ts';
 export interface Feedback {
   kind: 'ok' | 'err' | '';
   text: string;
+  /** 标记配置写入成功反馈，以便草稿变化时自动撤下。 */
+  source?: 'config-save';
 }
 
 /** 操作区的输入。 */

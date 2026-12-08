@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { saveUserConfig } from './save.ts';
+import { saveUserConfig } from './save-payload.ts';
 import { topFieldValid } from './validate.ts';
 
 const pet = {

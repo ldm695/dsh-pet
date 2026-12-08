@@ -11,6 +11,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stripJsonc } from './jsonc-strip.js';
 
 // 包根目录（scripts/ 的上一级）
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -20,39 +21,6 @@ const fail = (msg) => {
   process.exitCode = 1;
 };
 const ok = (msg) => console.log(`[prepack-check] ok: ${msg}`);
-/** JSONC → JSON：字符串感知地剥离行注释与块注释（config.jsonc 里有行尾注释）。 */
-const stripJsonc = (s) => {
-  let out = '';
-  let inStr = false;
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (inStr) {
-      out += c;
-      if (c === '\\') out += s[++i] ?? '';
-      else if (c === '"') inStr = false;
-      continue;
-    }
-    if (c === '"') {
-      inStr = true;
-      out += c;
-      continue;
-    }
-    if (c === '/' && s[i + 1] === '/') {
-      while (i < s.length && s[i] !== '\n') i++;
-      out += '\n';
-      continue;
-    }
-    if (c === '/' && s[i + 1] === '*') {
-      i += 2;
-      while (i < s.length && !(s[i] === '*' && s[i + 1] === '/')) i++;
-      i++;
-      continue;
-    }
-    out += c;
-  }
-  return out;
-};
-
 // 缺任一件，装上就是运行期报错，所以在发布前逐个点名。
 const required = [
   'lib/index.js', // 宿主半侧
@@ -62,46 +30,97 @@ const required = [
   'cordis.patch.yml', // bundle patch（挂载声明）
   'runtime/electron-helper/main.js', // 桌面模式 Electron 主进程
   'runtime/electron-helper/main/control-hub.js', // 桌面实例控制权仲裁与宿主路由
+  'runtime/electron-helper/main/control-framing.js', // 控制端换行 JSON 帧编解码
+  'runtime/electron-helper/main/control-runtime-state.js', // 单实例启动锁与陈旧端点恢复
   'runtime/electron-helper/main/smoke.js', // 桌面模式冒烟自检（main.js require，缺了启动即崩）
   'runtime/electron-helper/main/dpi.js', // 桌面模式 DPI 与指针（main.js require，缺了启动即崩）
   'runtime/electron-helper/main/bridge.js', // 桌面模式与宿主通道（同上）
   'runtime/electron-helper/main/tray.js', // 桌面模式托盘（同上）
   'runtime/electron-helper/main/windows.js', // 桌面模式窗口与两条实时泵（同上）
   'runtime/electron-helper/main/stage-windows.js', // 桌面模式每屏单窗舞台管理器（同上）
+  'runtime/electron-helper/main/stage-window-style.js', // Windows 舞台窗扩展样式与透明度回退
+  'runtime/electron-helper/main/screen-capture.js', // 桌面截图 IPC
+  'runtime/electron-helper/main/settings-ipc.js', // Standalone 设置窗口 IPC
+  'runtime/electron-helper/main/stage-ipc.js', // 每屏舞台窗口 IPC
+  'runtime/electron-helper/main/ipc-sender-window.js', // IPC sender 存活窗口解析
+  'runtime/electron-helper/main/pet-input-ipc.js', // 桌宠输入租约与焦点 IPC
+  'runtime/electron-helper/main/pet-collision-ipc.js', // 跨桌宠碰撞结果 IPC
+  'runtime/electron-helper/main/pet-window-sync-ipc.js', // 桌宠位置与碰撞状态 IPC
+  'runtime/electron-helper/main/host-navigation-ipc.js', // 桌宠与托盘的宿主导航 IPC
+  'runtime/electron-helper/main/desktop-app-launcher.js', // DSH Desktop 唤起协议与进程启动
+  'runtime/electron-helper/main/desktop-app-target.js', // DSH Desktop 注册路径解析与运行态发现
+  'runtime/electron-helper/main/dsh-web-launcher.js', // 托管 DSH Web 的子进程生命周期
+  'runtime/electron-helper/main/dsh-web-output.js', // DSH Web 启动输出解析与日志脱敏
+  'runtime/electron-helper/main/dsh-web-target.js', // DSH Web 地址发现与校验
+  'runtime/electron-helper/main/window-runtime-watchers.js', // 共用窗口置顶与可见性监控
+  'runtime/electron-helper/main/window-launch-context.js', // 窗口创建上下文
+  'runtime/electron-helper/main/pet-state-broadcaster.js', // 多窗宠物状态广播
+  'runtime/electron-helper/main/window-display-policy.js', // 窗口显示层级策略
+  'runtime/electron-helper/main/window-pose-flush.js', // 热重载姿态冲刷
+  'runtime/electron-helper/main/process-liveness.js', // 运行中 PID 判定
+  'runtime/electron-helper/main/confine-auto-disabler.js', // 拓扑变化时同步屏幕锁定配置
   'runtime/electron-helper/main/state-poller.js', // 桌面模式主进程单路 /state 轮询广播（同上）
   'runtime/electron-helper/main/ipc.js', // 桌面模式 ipc 处理器（同上）
   'runtime/electron-helper/main/displays.js', // 桌面模式显示器热更新（同上）
   'runtime/electron-helper/main/display-topology-guard.js', // 桌面模式拓扑防抖与过渡守卫（同上）
+  'runtime/electron-helper/main/display-geometry.js', // 桌面模式屏幕几何纯计算
+  'runtime/electron-helper/main/window-transition-waiter.js', // 窗口过渡确认与超时回退
   'runtime/electron-helper/main/external-move-sync.js', // 桌面模式外部/系统移窗同步（同上）
   'runtime/electron-helper/main/window-health.js', // 桌面模式拓扑稳定后单窗健康校验与自愈（同上）
+  'runtime/electron-helper/main/window-health-evaluation.js', // 桌面模式单窗健康纯判定
   'runtime/electron-helper/main/work-status.js', // 桌面模式多宠工作状态 1v1 分配协调（同上）
   'runtime/electron-helper/main/notifications.js', // 桌面模式独立 DSH 系统通知去重（同上）
+  'runtime/electron-helper/main/control-handoff-notification.js', // 控制端接管通知
+  'runtime/electron-helper/main/dsh-notification-ipc.js', // DSH 工作事件通知 IPC
   'runtime/electron-helper/notification-revisions.js', // 桌面模式通知 revision 去重闸门（同上）
   'runtime/electron-helper/main/user-data.js', // 桌面模式 userData 回退决策（main.js require，缺了会启动即崩）
   'runtime/electron-helper/main/tray-host-client.js', // 桌面模式托盘宿主 IPC（main.js require，缺了会启动即崩）
+  'runtime/electron-helper/main/tray-menu-data.js', // 托盘数据纯投影
   'runtime/electron-helper/main/display-priority.js', // 桌面模式显示层级协调（main.js require，缺了会启动即崩）
   'runtime/electron-helper/main/move-coordinator.js', // 桌面模式移动目标协调（main.js require，缺了会启动即崩）
   'runtime/electron-helper/main/desktop-config.js', // 桌面模式窗口配置解析（main.js require，缺了会启动即崩）
   'runtime/electron-helper/main/auto-start.js', // 桌面模式开机启动管理（main.js require，缺了会启动即崩）
+  'runtime/electron-helper/main/standalone-ai-readiness.js', // Standalone AI 服务就绪探测
+  'runtime/electron-helper/main/group-picker.js', // 桌面模式虚拟中心与聚集操作 IPC
+  'runtime/electron-helper/main/group-center-marker.js', // 桌面模式虚拟中心标记窗口生命周期
+  'runtime/electron-helper/main/group-center-geometry.js', // 桌面模式虚拟中心几何策略
+  'runtime/electron-helper/main/pet-pack-rules.js', // 桌面模式桌宠包文件与名称规则
+  'runtime/electron-helper/main/pet-pack-import.js', // 桌面模式桌宠包导入 IPC
+  'runtime/electron-helper/main/pet-pack-inspection.js', // 桌面模式桌宠包归档与素材检查
+  'runtime/electron-helper/main/pet-pack-removal.js', // 桌面模式桌宠包移除 IPC
   'runtime/electron-helper/pointer-target.js', // 桌面模式点击穿透兜底判定（main.js require，缺了会启动即崩）
   'runtime/electron-helper/x11-pointer.js', // 桌面模式 X11 指针查询（main.js require，缺了会启动即崩）
   'runtime/electron-helper/host-liveness.js', // 桌面模式宿主存活判定（main.js require，缺了会启动即崩）
   'runtime/electron-helper/topmost-watchdog.js', // 桌面模式置顶看门狗判定（main.js require，缺了会启动即崩）
   'runtime/electron-helper/taskbar-watchdog.js', // 桌面模式任务栏看门狗判定（main.js require，缺了会启动即崩）
+  'runtime/electron-helper/main/startup-stagger.js', // 桌面宠物首次启动错峰策略（windows.js require，缺了会启动即崩）
   'runtime/electron-helper/dpi-linearization.js', // 桌面模式 DPI 线性化判定与换算（main.js require，缺了会启动即崩）
   'runtime/electron-helper/tray-platform.js', // 桌面模式托盘平台差异判定（main.js require，缺了会启动即崩）
   'runtime/electron-helper/desktop-geometry.js', // 活动边界与菜单工作区分离
   'runtime/electron-helper/preload.js', // 桌面模式 preload 桥
   'runtime/electron-helper/stage-renderer.js', // 桌面模式每屏舞台渲染运行时
+  'runtime/electron-helper/display-clip-mask.js', // 桌面模式显示器裁剪遮罩与过渡回执
+  'runtime/electron-helper/visibility-transitions.js', // 桌面模式全屏与窗口可见性状态
   'runtime/electron-helper/renderer.js', // 桌面模式渲染端（宠物本体）
   'runtime/electron-helper/sprite/bubble.js', // 桌面模式气泡与提示渲染（sprite.js 的原型扩展，须在其后加载）
+  'runtime/electron-helper/sprite/event-bubbles.js', // 桌面模式余额、碎碎念与环境事件的宠物表现
+  'runtime/electron-helper/sprite/startup.js', // 桌面模式精灵挂载后的初始状态与显示流程
+  'runtime/electron-helper/sprite/shortcuts.js', // 桌面模式快捷键判定与菜单提示（input/menu 扩展的经典脚本依赖）
+  'runtime/electron-helper/sprite/click-sound.js', // 桌面模式点击音效（sprite/input.js 的经典脚本依赖）
+  'runtime/electron-helper/sprite/pose-memory.js', // 桌面模式宠物姿态记忆与上报
   'runtime/electron-helper/sprite/menu.js', // 桌面模式右键菜单（sprite.js 的原型扩展，须在其后加载）
+  'runtime/electron-helper/stage-move-seek.js', // 桌面模式舞台跨屏移动视频续播位置计算
   'runtime/electron-helper/sprite/stage-bridge.js', // 桌面模式舞台跨屏桥接扩展（sprite.js 的原型扩展，须在其后加载）
+  'runtime/electron-helper/sprite/grouping.js', // 桌面模式聚集策略（sprite.js 的原型扩展，须在其后加载）
+  'runtime/electron-helper/sprite/grouping-presentation.js', // 聚集移交后的桌宠渐显
   'runtime/electron-helper/sprite/playback.js', // 桌面模式播放状态机（同上）
   'runtime/electron-helper/sprite/motion.js', // 桌面模式运动驱动（同上）
   'runtime/electron-helper/sprite/input.js', // 桌面模式指针与命中（同上）
   'runtime/electron-helper/sprite/init.js', // 桌面模式构建期初始化（同上）
+  'runtime/electron-helper/sprite/collision.js', // 桌面模式跨窗碰撞订阅（sprite.js 的原型扩展，须在其后加载）
+  'runtime/electron-helper/sprite/display-relayout.js', // 桌面模式显示器拓扑变化时的精灵重挂
   'runtime/electron-helper/sprite/window-fit.js', // 桌面模式窗口落位与钳制补偿（sprite.js 的原型扩展，须在其后加载）
+  'runtime/electron-helper/sprite/positioning.js', // 桌面模式配置锚点与会话位置解析
   'runtime/electron-helper/shared-core.js', // 桌面模式共享纯逻辑（src/shared 构建产物，window.PetShared）
   'runtime/electron-helper/index.html', // 桌面模式页面壳
 ];
@@ -173,6 +192,11 @@ try {
 const characterFile = 'assets/main-character.png';
 if (Array.isArray(pkg.files) && pkg.files.includes(characterFile)) ok(`files includes ${characterFile}`);
 else fail(`package.json files must include ${characterFile} (character reference would not ship)`);
+
+const notificationIconFile = 'assets/tray.ico';
+if (Array.isArray(pkg.files) && pkg.files.includes(notificationIconFile) && existsSync(join(ROOT, notificationIconFile))) {
+  ok(`Windows notification icon present (${notificationIconFile})`);
+} else fail(`package must include ${notificationIconFile} (Windows notification identity would use Electron icon)`);
 
 // 估算将进包的总大小：跳过 node_modules、.git、脚本、母版目录与 preview，
 // 以及未声明进 package.json files 的本地待采用素材目录（如 assets/webm-2x），

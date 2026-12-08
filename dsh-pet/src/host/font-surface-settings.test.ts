@@ -2,7 +2,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { saveUserConfig } from './config/save.ts';
+import { saveUserConfig } from './config/save-payload.ts';
 import { mergeEntry, packBase } from './config/merge.ts';
 import { DEFAULT_FONT } from '../shared/fonts.ts';
 

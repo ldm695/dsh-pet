@@ -5,7 +5,6 @@
  * 保存与同步都全量写用户层，再把宿主返回的成品交给容器重渲染——两条路都无需刷新页面。
  * @module dsh-pet/src/client/settings
  */
-import { ROUTE_PATH } from '../shared/constants.ts';
 import { avatarUrl } from '../shared/avatar.ts';
 import { DEFAULT_FONT, fontStackOf } from '../shared/fonts.ts';
 import { DEFAULT_PHYSICS } from '../shared/physics.ts';
@@ -31,6 +30,7 @@ import { makeFontCard } from './settings/font-card.ts';
 import { makeGlobalCard, type GlobalFlagKey, type GlobalFlags } from './settings/global-card.ts';
 import { makeDesktopCard } from './settings/desktop-card.ts';
 import { makeGroupingCard } from './settings/grouping-card.ts';
+import { saveFixedGroupingCenter } from './settings/grouping-commands.ts';
 import { getModeConflictDialog } from './settings/mode-conflicts.ts';
 import { makeLoadStatus } from './settings/load-status.ts';
 import { makeModelCard, type ChatFlagKey, type ChatFlagValues, type ModelFieldKey } from './settings/model-card.ts';
@@ -53,8 +53,11 @@ import type { SettingsRuntime } from './settings/runtime.ts';
 import { useConfigLoad } from './settings/config/index.ts';
 import { usePetList } from './settings/use-pet-list.ts';
 import { useRemoteData } from './settings/use-remote-data.ts';
+import { useVoiceMetadata } from './settings/use-voice-metadata.ts';
+import { useSaveFeedbackInvalidation } from './settings/use-save-feedback-invalidation.ts';
+import { useImmediateGroupingGather } from './settings/use-immediate-grouping-gather.ts';
 import { makeUiKit } from './settings/ui.ts';
-import { makeVoiceCard, type VoiceOption } from './settings/voice-card.ts';
+import { makeVoiceCard } from './settings/voice-card.ts';
 import { DEFAULT_WEIGHTS } from '../shared/weights.ts';
 
 // 字典与桥的真源都在 settings/ 里：宿主的 locale 注册、容器与测试夹具都经这里取，不各自深路径引用。
@@ -134,47 +137,11 @@ export function makePetConfigSection(
     } = usePetList(rt, setDialog);
     // 一次性拉取的宿主数据：落盘位置（两张路径卡）与候选模型清单（下拉框）。
     const { paths, catalog, catalogFailed } = useRemoteData(rt);
+    // 语音候选元数据不属于用户配置，独立加载并保留语音卡的空列表回退。
+    const { voices: voiceOptions, speechProviders } = useVoiceMetadata(rt);
 
     // 说明气泡：挂 body 摆位（伪元素会被窗口边缘与滚动容器裁掉），随页面卸载一起拆。
     useEffect(() => attachTipLayer(), []);
-
-    // 音色列表：与配置无关的一次性拉取，失败留空即可（下拉会只显示当前值）。
-    // 宿主按 provider 分组返回；这里拍平成一维并带上组名，由下拉渲染成 optgroup 式的分隔标题。
-    useEffect(() => {
-      let alive = true;
-      void fetch(ROUTE_PATH + '/voice/voices')
-        .then((response) => (response.ok ? response.json() : null))
-        .then((body: { providers?: { name?: string; voices?: VoiceOption[] }[] } | null) => {
-          if (!alive || !body || !Array.isArray(body.providers)) return;
-          setVoiceOptions(
-            body.providers.flatMap((group) =>
-              (Array.isArray(group.voices) ? group.voices : []).map((voice) => ({
-                ...voice,
-                ...(group.name === undefined ? {} : { providerName: group.name }),
-              })),
-            ),
-          );
-        })
-        .catch(() => undefined);
-      return () => {
-        alive = false;
-      };
-    }, []);
-
-    // 识别实现列表：与音色列表同构的一次性拉取，失败留空即可。
-    useEffect(() => {
-      let alive = true;
-      void fetch(ROUTE_PATH + '/voice/hear-providers')
-        .then((response) => (response.ok ? response.json() : null))
-        .then((body: { providers?: { id: string; name: string }[] } | null) => {
-          if (!alive || !body || !Array.isArray(body.providers)) return;
-          setSpeechProviders(body.providers);
-        })
-        .catch(() => undefined);
-      return () => {
-        alive = false;
-      };
-    }, []);
 
     // 系统通知总开关：与其余全局开关同构，切换只改本地状态、随「保存」整包写入。
     // 不做即时写入：PUT /config 会重启桌面 Helper，全部桌面宠物窗口重建（拖拽落点清空、宠物跳回角落）。
@@ -213,12 +180,8 @@ export function makePetConfigSection(
     const [voiceWhisperEnabled, setVoiceWhisperEnabled] = useState(false);
     const [voiceTodoEnabled, setVoiceTodoEnabled] = useState(false);
     const [voiceNotifyEnabled, setVoiceNotifyEnabled] = useState(false);
-    // 可选音色：来自宿主 /voice/voices，拉不到就留空——下拉只显示当前值，绝不硬编码音色 id。
-    const [voiceOptions, setVoiceOptions] = useState<VoiceOption[]>([]);
     // 语音识别实现：请求没带 provider 时用它；空串表示「还没拿到成品值」，保存时该项不提交。
     const [speechProvider, setSpeechProvider] = useState('');
-    // 可选识别实现：来自宿主 /voice/hear-providers，拉不到就留空（下拉只显示当前值）。
-    const [speechProviders, setSpeechProviders] = useState<{ id: string; name: string }[]>([]);
     // 天气城市覆盖（全局，只读 main）：空串是有效值 = 跟随 IP 自动定位，所以初值就是空串。
     const [environmentCity, setEnvironmentCity] = useState('');
     // 物理参数（全局）：只改本地状态，随「保存」整包写入；初值仅占位，成品加载成功后才允许编辑与保存。
@@ -378,7 +341,7 @@ export function makePetConfigSection(
     const setGlobalFlag = (key: GlobalFlagKey, value: boolean): void => {
       const conflict = getModeConflictDialog(key, value, { confineToScreen: confineScreen, groupingEnabled });
       if (conflict !== null) {
-        setDialog({ kind: conflict });
+        setDialog({ kind: conflict, target: 'confineToScreen' });
         return;
       }
       flagSetters[key](value);
@@ -389,7 +352,7 @@ export function makePetConfigSection(
         groupingEnabled,
       });
       if (conflict !== null) {
-        setDialog({ kind: conflict });
+        setDialog({ kind: conflict, target: 'groupingEnabled' });
         return;
       }
       setGroupingEnabled(value);
@@ -412,6 +375,7 @@ export function makePetConfigSection(
 
     // 写路径在 settings/write-flow.ts：保存、请求同步与「确认」派发都走同一条校验与落盘。
     // 传的是回调而不是值——save 每次渲染重建，捕获状态会拿旧值存盘。
+    const queueImmediateGather = useImmediateGroupingGather(rt, confineScreen, groupingEnabled, busy, setMsg, t);
     const write = createWriteFlow({
       fields: () => ({
         // PUT /config 只写用户主配置：只能提交 main 层实例，pack 实例走 POST /pet-config。
@@ -463,15 +427,15 @@ export function makePetConfigSection(
       userFile: () => paths?.user ?? '',
       t,
       onRemove: remove,
-      onConfineDisablesGrouping: () => {
+      onModeCombination: (_target, immediate) => {
         setConfineScreen(true);
-        setGroupingEnabled(false);
-      },
-      onGroupingDisablesConfine: () => {
         setGroupingEnabled(true);
-        setConfineScreen(false);
+        queueImmediateGather(immediate);
       },
     });
+
+    const draftFingerprint = msg.source === 'config-save' ? write.draftFingerprint() : null;
+    useSaveFeedbackInvalidation(rt, msg, draftFingerprint, setMsg);
 
     // 快捷键必须用最新的 save：save 每次渲染都重建（闭包捕获 pets / physics 等状态），
     // 直接塞进 useEffect([]) 会拿旧状态存盘；这里每次渲染转发一次。
@@ -665,12 +629,21 @@ export function makePetConfigSection(
           onEnabledChange: setGroupingWithConflict,
           onCenterIntervalChange: setGroupingCenterIntervalSec,
           onFixedCenterEnabledChange: setGroupingFixedCenterEnabled,
-          onFixedCenterChange: setGroupingFixedCenter,
+          onFixedCenterChange: async (point: { x: number; y: number }) => {
+            setGroupingFixedCenter(point);
+            await saveFixedGroupingCenter(point);
+          },
         }),
         actionsNode,
 
         dialog
-          ? h(SettingsDialog, { dialog, selId, onDismiss: () => setDialog(null), onConfirm: write.confirmDialog })
+          ? h(SettingsDialog, {
+              dialog,
+              selId,
+              onDismiss: () => setDialog(null),
+              onConfirm: () => write.confirmDialog(),
+              onImmediate: () => write.confirmDialog(true),
+            })
           : null,
       ],
     });

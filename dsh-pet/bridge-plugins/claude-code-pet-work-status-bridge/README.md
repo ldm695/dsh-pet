@@ -38,11 +38,22 @@ Claude Code 的用户中断不会触发 `Stop`。收到带 `is_interrupt=true` �
 
 诊断日志写入 `CLAUDE_PLUGIN_DATA` 下的 `bridge.log`；若环境变量缺失，则写入 `<DSH_HOME>/dsh-pet/dsh-pet-work-status-bridge-claude-code/bridge.log`。日志记录事件名、状态及错误代码，不记录 Hook 输入或异常消息内容。
 
+## 源码地图
+
+| 文件 | 职责 |
+| --- | --- |
+| `hooks/bridge.cjs` | 接收 Claude Code Hook，协调状态更新、文件锁和心跳生命周期。 |
+| `hooks/bridge-storage.cjs` | 读取和原子写入桥接快照，并管理跨进程更新锁。 |
+| `hooks/status-state.cjs` | 管理状态映射、事件转移、会话/Agent 生命周期、过期清理与桥接协议投影。 |
+| `hooks/transcript-records.cjs` | 解析 transcript 时间戳、中断标记和后续用户输入记录。 |
+| `hooks/transcript-watcher.cjs` | 独立管理 transcript 增量监听、会话中断确认和监听器进程清理。 |
+| `hooks/hooks.json` | 声明 Claude Code Hook 事件与执行入口。 |
+
 ## 安装
 
 前提：DSH Pet 独立版已运行并开启「工作状态联动」，本机可从命令行执行 `node`。
 
-仓库内插件目录为 `dsh-pet/bridge-plugins/claude-code-pet-work-status-bridge/`，Hook 配置位于 `hooks/hooks.json`。插件版本为 `0.3.0-claude-code`。安装或更新后，在 Claude Code 中重新加载插件；若客户端提示审核 hooks，请检查并确认信任。
+仓库内插件目录为 `dsh-pet/bridge-plugins/claude-code-pet-work-status-bridge/`，Hook 配置位于 `hooks/hooks.json`。插件版本为 `0.3.0-claude-code.2`。安装或更新后，在 Claude Code 中重新加载插件；若客户端提示审核 hooks，请检查并确认信任。
 
 如需直接配置到用户级 `settings.json`，可把完整事件配置从 `hooks/hooks.json` 合并进去；不要覆盖文件中已有的其它 hooks。
 

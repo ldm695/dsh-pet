@@ -127,10 +127,13 @@ export const fr: Record<Key, string> = {
   sync: 'Rétablir les valeurs par défaut',
   confirmSync:
     'Rétablir la configuration par défaut ? La configuration intégrée remplacera la configuration utilisateur ; vos personnalisations actuelles seront perdues.',
-  confineDisablesGrouping: 'L’activation désactivera le regroupement des animaux.',
-  groupingDisablesConfine: 'L’activation désactivera « Limiter à l’écran actuel ».',
-  enableConfine: 'Activer',
-  enableGrouping: 'Activer',
+  modeCombinationBody:
+    'Avec « Verrouiller sur l’écran actuel » et « Regroupement » activés, les animaux se rassemblent sur l’écran du centre virtuel et y restent. Les animaux endormis sont déplacés immédiatement. Les animaux fixes ou limités aux déplacements horizontaux conservent leurs restrictions et rejoignent le groupe après leur suppression.',
+  modeCombinationConfirm: 'Activer',
+  modeCombinationImmediate: 'Rassembler maintenant',
+  groupingGathered: 'Les animaux se rassemblent.',
+  groupingGatherFailed: 'Impossible de rassembler les animaux. Vérifiez que le Helper de bureau fonctionne.',
+  groupingGatherNow: 'Rassembler maintenant',
   corruptTitle: 'Configuration utilisateur corrompue — non enregistrée',
   corruptConfirm: 'Enregistrer quand même',
   corruptBody:

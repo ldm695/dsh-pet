@@ -1,5 +1,5 @@
 /**
- * 锁定屏幕与聚集模式双向互斥判断的契约测试。
+ * 锁定屏幕与聚集模式组合开启确认的契约测试。
  */
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,17 +9,17 @@ import { getModeConflictDialog } from './mode-conflicts.ts';
 describe('getModeConflictDialog', () => {
   const bothOn = { confineToScreen: true, groupingEnabled: true };
 
-  test('开启锁屏且聚集已开时，确认关闭聚集', () => {
+  test('开启锁屏且聚集已开时，提示组合模式', () => {
     assert.equal(
       getModeConflictDialog('confineToScreen', true, { confineToScreen: false, groupingEnabled: true }),
-      'confineDisablesGrouping',
+      'modeCombination',
     );
   });
 
-  test('开启聚集且锁屏已开时，确认关闭锁屏', () => {
+  test('开启聚集且锁屏已开时，提示组合模式', () => {
     assert.equal(
       getModeConflictDialog('groupingEnabled', true, { confineToScreen: true, groupingEnabled: false }),
-      'groupingDisablesConfine',
+      'modeCombination',
     );
   });
 

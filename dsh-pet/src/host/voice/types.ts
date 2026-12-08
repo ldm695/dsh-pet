@@ -3,6 +3,7 @@
  * 音色对外只有 `providerId/voiceId` 一种形态，前缀由注册表统一拼——两处各拼一次就会出现「配置里能选、请求里找不到」。
  * @module dsh-pet/src/host/voice/types
  */
+import { isFilledString, isProviderId } from './validation.ts';
 
 /** 一个可选音色；`id` 只在所属 provider 内唯一。 */
 export interface VoiceInfo {
@@ -81,9 +82,6 @@ export interface CatalogVoice {
 /** 限定 id 的分隔符；provider id 与 voice id 自身都不允许出现它。 */
 export const VOICE_ID_SEPARATOR = '/';
 
-/** provider id 的形状：kebab-case，避免配置里出现空白、斜杠这类需要转义的形态。 */
-const PROVIDER_ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
-
 /** 限定 id 的形状：kebab-case 的 provider 前缀 + 非空且不含斜杠、不含空白的音色名。 */
 export const VOICE_ID_PATTERN = /^[a-z0-9][a-z0-9-]*\/[^\s/]+$/;
 
@@ -117,11 +115,6 @@ export function splitVoiceId(limitedId: string): { providerId: string; voiceId: 
   return { providerId, voiceId };
 }
 
-/** 非空字符串：`trim` 之后仍有内容。 */
-function isFilledString(value: unknown): value is string {
-  return typeof value === 'string' && value.trim().length > 0;
-}
-
 /**
  * 校验一个注册定义；不合法即抛出，调用方在写入注册表之前调用。
  *
@@ -132,7 +125,7 @@ export function validateVoiceProvider(def: unknown): asserts def is VoiceProvide
   if (!def || typeof def !== 'object') throw new TypeError('语音 provider 定义必须是对象');
   const provider = def as Record<string, unknown>;
 
-  if (typeof provider.id !== 'string' || !PROVIDER_ID_PATTERN.test(provider.id)) {
+  if (!isProviderId(provider.id)) {
     throw new TypeError(`provider id 必须是小写 kebab-case，收到 ${JSON.stringify(provider.id)}`);
   }
   if (!isFilledString(provider.name)) {

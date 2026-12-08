@@ -8,27 +8,27 @@
  */
 const path = require('node:path');
 const { pointerZone, decideWindowIgnore, leavesBody } = require('../pointer-target.js');
-const { TOPMOST_WATCHDOG_ENABLED, TOPMOST_WATCHDOG_TICK_MS } = require('../topmost-watchdog.js');
 const { createDisplayVisualController } = require('./display-visual-controller.js');
 const { planWindowReconcile } = require('./window-reconcile.js');
 const { fadeOutWindow, restoreWindowOpacity } = require('./window-fade.js');
 const { isAbortedNavigationError, sendToWindow } = require('./window-send.js');
 const {
-  applyDisplayPriorityToWindows,
   buildCommonWindowQuery,
   buildCurrentDeskGeometry,
-  createPetStateBroadcaster,
-  createStartupStagger,
-  createTaskbarWatchdog,
-  flushWindowPoses,
   petsFromEnv: readPetsFromEnv,
-} = require('./window-common.js');
+} = require('./window-launch-context.js');
+const { createPetStateBroadcaster, POINTER_POLL_MS } = require('./pet-state-broadcaster.js');
+const { applyDisplayPriorityToWindows } = require('./window-display-policy.js');
+const { flushWindowPoses } = require('./window-pose-flush.js');
+const { createStartupStagger } = require('./startup-stagger.js');
 const { createExternalMoveTracker, attachExternalMoveWatcher, formatBoundsKey } = require('./external-move-sync.js');
 const { createWindowHealthChecker } = require('./window-health.js');
 const { clampDesktopPetSize, clampWindowDimensions } = require('./desktop-config.js');
-
-/** 兜底通道的光标轮询间隔（ms）。 */
-const POINTER_POLL_MS = 60;
+const {
+  createTaskbarWatchdog,
+  createWindowVisibilityMonitor,
+  startTopmostWatchdog,
+} = require('./window-runtime-watchers.js');
 
 /**
  * 造窗口能力。
@@ -62,6 +62,8 @@ function createWindows({
 }) {
   /** 窗口表：petId -> BrowserWindow */
   const windows = new Map();
+  /** 每个桌宠窗口当前导航的完成信号，供配置重载后的 IPC 操作等待。 */
+  const rendererLoads = new Map();
   /** 窗口反查表：win.id -> petId，避免每帧 pet:set-bounds 线性遍历窗口表。 */
   const windowToPetId = new Map();
   /** 窗口表对应宠物尺寸：petId -> size，用于保存后增量判断是否必须换窗。 */
@@ -235,28 +237,6 @@ function createWindows({
     pointerFallbackTimer = null;
   }
 
-  /** 置顶看门狗：WS_EX_TOPMOST 位还在不代表真的在置顶带，低频重钉一次（总开关见 TOPMOST_WATCHDOG_ENABLED）。 */
-  function startTopmostWatchdog(win) {
-    let lastTopmostAssertMs = Date.now();
-    const topmostTimer = setInterval(() => {
-      const nowMs = Date.now();
-      const due = shouldReassertTopmost(
-        {
-          nowMs,
-          lastAssertMs: lastTopmostAssertMs,
-          destroyed: win.isDestroyed(),
-          visible: win.isVisible(),
-          paused: pointerFallbackPaused,
-        },
-        TOPMOST_WATCHDOG_ENABLED,
-      );
-      if (!due || currentDisplayPriority === 'normal') return;
-      lastTopmostAssertMs = nowMs;
-      win.setAlwaysOnTop(true, topmostLevel(process.platform));
-    }, TOPMOST_WATCHDOG_TICK_MS);
-    return () => clearInterval(topmostTimer);
-  }
-
   /** 建窗口时的固定参数（与渲染端约定的透明置顶小窗）。 */
   function windowOptions(size, area) {
     return {
@@ -302,28 +282,14 @@ function createWindows({
         (currentDisplayPriority !== 'hide-on-fullscreen' &&
           currentDisplayPriority !== 'hide-on-fullscreen-or-maximized'),
     });
-    // 可见时保持正常渲染；完整隐藏/最小化时才开启后台节流，降低不可见窗口成本。
-    win.webContents.setBackgroundThrottling(false);
-    let lastWindowHidden = null;
-    const syncWindowVisibility = () => {
-      if (win.isDestroyed()) return;
-      const hidden = !win.isVisible() || win.isMinimized();
-      if (hidden !== lastWindowHidden) {
-        lastWindowHidden = hidden;
-        win.webContents.setBackgroundThrottling(hidden);
-        sendToWindow(win, 'pet:window-visibility', { hidden });
-      }
-    };
-    for (const eventName of ['show', 'hide', 'minimize', 'restore']) win.on(eventName, syncWindowVisibility);
-    const windowVisibilityTimer = setInterval(syncWindowVisibility, 1000);
-    windowVisibilityTimer.unref?.();
+    const windowVisibility = createWindowVisibilityMonitor(win, sendToWindow);
     win.webContents.once('destroyed', () => onPetRendererGone(pet.id));
     // 屏蔽 Electron 默认右键菜单：右键菜单由渲染端统一自绘，绝无双菜单
     win.webContents.on('context-menu', (event) => event.preventDefault());
     // 页面级缩放与渲染端 CONFIG.scale 同源；show:false 的窗口 zoomFactor 不生效，须加载后设置
     win.webContents.on('did-finish-load', () => {
       win.webContents.setZoomFactor(scale);
-      syncWindowVisibility();
+      windowVisibility.sync();
     });
     setWindowIgnore(win, true);
     win.on('show', () => keepOffTaskbar(win));
@@ -344,7 +310,13 @@ function createWindows({
         }
       }, 1500);
     });
-    const stopTopmostWatchdog = startTopmostWatchdog(win);
+    const stopTopmostWatchdog = startTopmostWatchdog({
+      win,
+      shouldReassertTopmost,
+      topmostLevel,
+      isPaused: () => pointerFallbackPaused,
+      getDisplayPriority: () => currentDisplayPriority,
+    });
     const stopExternalMoveWatcher = attachExternalMoveWatcher({
       win,
       tracker: externalMoveTracker,
@@ -358,6 +330,7 @@ function createWindows({
     });
     win.on('closed', () => {
       windowToPetId.delete(win.id);
+      rendererLoads.delete(win.id);
       if (windows.get(pet.id) === win) {
         onPetClosed(pet.id);
         windows.delete(pet.id);
@@ -368,7 +341,7 @@ function createWindows({
       if (windows.size === 0) stopPointerFallbackLoop();
       stopTopmostWatchdog();
       stopExternalMoveWatcher();
-      clearInterval(windowVisibilityTimer);
+      windowVisibility.stop();
       lastRequestedBounds.delete(win.id);
       winMargins.delete(win.id);
       windowIgnore.delete(win.id);
@@ -379,13 +352,15 @@ function createWindows({
       reportedBounds.delete(win.id);
       displayVisual.removeWindow(win);
     });
-    win
-      .loadFile(path.join(helperDir, 'index.html'), { query: windowQuery(pet, geo, scale, startupDelayMs) })
-      .catch((error) => {
-        if (isAbortedNavigationError(error) || win.isDestroyed()) return;
-        console.error(`[dsh-pet-desktop-helper] page load failed (${pet.id}):`, error);
-        win.destroy();
-      });
+    const rendererLoad = win.loadFile(path.join(helperDir, 'index.html'), {
+      query: windowQuery(pet, geo, scale, startupDelayMs),
+    });
+    rendererLoads.set(win.id, rendererLoad);
+    rendererLoad.catch((error) => {
+      if (isAbortedNavigationError(error) || win.isDestroyed()) return;
+      console.error(`[dsh-pet-desktop-helper] page load failed (${pet.id}):`, error);
+      win.destroy();
+    });
     return win;
   }
 
@@ -497,7 +472,11 @@ function createWindows({
         // 用当前最新桌面几何与缩放重新 loadFile，避免 win.webContents.reload() 复用建窗时的旧 URL query
         lastRequestedBounds.delete(win.id);
         reportedBounds.delete(win.id);
-        win.loadFile(path.join(helperDir, 'index.html'), { query: windowQuery(pet, geo, scale) }).catch((error) => {
+        const rendererLoad = win.loadFile(path.join(helperDir, 'index.html'), {
+          query: windowQuery(pet, geo, scale),
+        });
+        rendererLoads.set(win.id, rendererLoad);
+        rendererLoad.catch((error) => {
           if (isAbortedNavigationError(error) || win.isDestroyed()) return;
           console.error(`[dsh-pet-desktop-helper] page reload failed (${pet.id}):`, error);
         });
@@ -541,6 +520,24 @@ function createWindows({
     };
   }
 
+  /** 等待当前桌宠窗口完成导航，确保配置重载后的渲染端已重新注册 IPC 监听。 */
+  function waitForRendererReady() {
+    const currentWindows = [...new Set(windows.values())].filter((win) => win && !win.isDestroyed());
+    return Promise.all(
+      currentWindows.map((win) => {
+        const rendererLoad = rendererLoads.get(win.id);
+        if (!rendererLoad) return Promise.resolve();
+        let timeout;
+        return Promise.race([
+          rendererLoad,
+          new Promise((_, reject) => {
+            timeout = setTimeout(() => reject(new Error('等待桌宠窗口重新加载超时')), 15_000);
+          }),
+        ]).finally(() => clearTimeout(timeout));
+      }),
+    );
+  }
+
   /**
    * 关掉当前全部宠物窗口。
    *
@@ -557,6 +554,7 @@ function createWindows({
     }
     stopPointerFallbackLoop();
     windows.clear();
+    rendererLoads.clear();
     windowToPetId.clear();
     petWindowSizes.clear();
     petStates.clear();
@@ -585,6 +583,7 @@ function createWindows({
     uniqueWindows: () => [...windows.values()].filter((win) => win && !win.isDestroyed()),
     create: createPetWindows,
     reconcile: reconcilePetWindows,
+    waitForRendererReady,
     closeAll: closeAllPetWindows,
     geometry: deskGeometry,
     setWindowIgnore,

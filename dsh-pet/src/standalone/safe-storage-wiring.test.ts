@@ -18,7 +18,9 @@ describe('Electron safeStorage 接线', () => {
   });
 
   test('safeStorage 初始化失败不得退出整个桌宠进程', () => {
-    assert.doesNotMatch(source, /app\.exit\(1\)/);
-    assert.match(source, /无法用 safeStorage 初始化 API Key/);
+    const initializationCatch = source.match(/ai\.initialize\(\);[\s\S]*?catch \(error\) \{([\s\S]*?)\n\s*\}/);
+    assert.ok(initializationCatch, 'AI 初始化失败必须由局部 catch 承接');
+    assert.match(initializationCatch[1], /无法用 safeStorage 初始化 API Key/);
+    assert.doesNotMatch(initializationCatch[1], /app\.exit\(1\)/);
   });
 });

@@ -6,7 +6,7 @@
  * @module dsh-pet/src/client/pet/animation/cues
  */
 import { isEventAnim, nextWorkStatusAnim, slotIncludes } from '../../../shared/pickers.ts';
-import { WORK_STATUS_INDEX, type WorkStatusState } from '../../../shared/work-status.ts';
+import { isTerminalWorkStatus, WORK_STATUS_INDEX, type WorkStatusState } from '../../../shared/work-status.ts';
 import type { Animations } from '../../../shared/types.ts';
 
 /** 播完之后该做什么。 */
@@ -34,7 +34,7 @@ export interface EndedInput {
 
 /** 工作状态是否处在「非终态」：终态（success / error）与空闲都不续播档位动画。 */
 const isWorkActive = (state: string | null | undefined): boolean =>
-  state !== null && state !== undefined && state !== 'success' && state !== 'error';
+  state !== null && state !== undefined && !isTerminalWorkStatus(state as WorkStatusState);
 
 /**
  * 决定播完之后进哪条分支。

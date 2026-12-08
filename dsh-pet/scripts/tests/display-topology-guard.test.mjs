@@ -6,12 +6,14 @@ const require = createRequire(import.meta.url);
 const {
   DISPLAY_SYNC_DEBOUNCE_MS,
   TOPOLOGY_SETTLE_SUPPRESS_MS,
+  createTopologyGuard,
+} = require('../../runtime/electron-helper/main/display-topology-guard.js');
+const { createConfineAutoDisabler } = require('../../runtime/electron-helper/main/confine-auto-disabler.js');
+const {
   geometrySignature,
   rectIntersectsAnyDisplay,
   clampWindowToActiveDisplays,
-  createTopologyGuard,
-  createConfineAutoDisabler,
-} = require('../../runtime/electron-helper/main/display-topology-guard.js');
+} = require('../../runtime/electron-helper/main/display-geometry.js');
 const { createDisplaySync } = require('../../runtime/electron-helper/main/displays.js');
 const {
   DEFAULT_DEBOUNCE_MS,

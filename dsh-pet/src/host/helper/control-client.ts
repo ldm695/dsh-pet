@@ -9,11 +9,11 @@ import { connect, type Socket } from 'node:net';
 import { join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 
+import type { ControlSurface } from '../../shared/control-surface.ts';
 import { dshHomeDir } from './electron.ts';
 import type { BridgeHandler, BridgeRequest, BridgeResponse } from './bridge.ts';
 
-/** 当前宿主入口的优先级类别。 */
-export type ControlSurface = 'web' | 'desktop' | 'standalone';
+export type { ControlSurface };
 
 /** 桌宠控制权快照。 */
 export interface ControlAuthority {

@@ -8,6 +8,7 @@
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { STANDALONE_AI_PATHS } from './ai-route-paths.ts';
 
 /** 请求安全门面。 */
 export interface RequestSecurity {
@@ -27,23 +28,24 @@ export function rejectRequest(res: ServerResponse, status: number, error: string
 }
 
 /** 无需令牌的只读路径；写操作与敏感路径必须带令牌。 */
+const PRIVATE_READ_PATHS = new Set([STANDALONE_AI_PATHS.settings, STANDALONE_AI_PATHS.status, '/shutdown']);
+const PUBLIC_READ_PATHS = new Set([
+  '/',
+  '/health',
+  STANDALONE_AI_PATHS.page,
+  STANDALONE_AI_PATHS.settingsScript,
+  STANDALONE_AI_PATHS.settingsStyle,
+  STANDALONE_AI_PATHS.chatPanel,
+  STANDALONE_AI_PATHS.icon,
+]);
+
 function publicRead(req: IncomingMessage): boolean {
   // 插件在分发前会解码路径，鉴权必须用同一种拼写判断。
   const path = decodeURIComponent(new URL(req.url ?? '/', 'http://127.0.0.1').pathname);
   if (req.method !== 'GET' && req.method !== 'HEAD') return false;
-  if (['/standalone-ai/settings', '/standalone-ai/status', '/shutdown'].includes(path)) return false;
+  if (PRIVATE_READ_PATHS.has(path)) return false;
   if (/^\/dsh-pet-\d+\/(?:whisper|chat)(?:\/|$)/.test(path)) return false;
-  return (
-    [
-      '/',
-      '/health',
-      '/standalone-ai/',
-      '/standalone-ai/settings.js',
-      '/standalone-ai/settings.css',
-      '/standalone-ai/chat-panel.js',
-      '/standalone-ai/icon.png',
-    ].includes(path) || /^\/dsh-pet-\d+\//.test(path)
-  );
+  return PUBLIC_READ_PATHS.has(path) || /^\/dsh-pet-\d+\//.test(path);
 }
 
 /** 设置页凭据 cookie：首次带令牌访问后下发，刷新时替代已从地址栏清掉的令牌。 */

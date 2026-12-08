@@ -7,10 +7,13 @@
  * @module dsh-pet/src/host/routes/avatar
  */
 import { isValidPetId } from '../config.ts';
+import { decodeCanonicalBase64 } from '../canonical-base64.ts';
 import { savePetAvatar } from '../pet-avatar.ts';
 import { failResult, invalidJson, methodNotAllowed, okResult, payloadTooLarge } from './result.ts';
 import type { PetRouteDeps, RouteInput } from './types.ts';
 import type { RouteResult } from '../http.ts';
+
+type AvatarRouteDeps = Pick<PetRouteDeps, 'petConfigDir'>;
 
 /** 解码后的字节上限：按头像尺寸独立定，与请求体上限无关。 */
 const MAX_AVATAR_BYTES = 768 * 1024;
@@ -21,7 +24,7 @@ const MAX_AVATAR_BYTES = 768 * 1024;
  * 写成 `rest === 'pet-avatar'` 的正向分支而不是反向守卫：scripts/check-openapi.mjs 按这个
  * 字面量收集宿主实现的路由，反向写法会让文档里的路径被误报成「实现里不存在」。
  */
-export async function handleAvatarRoutes(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
+export async function handleAvatarRoutes(deps: AvatarRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
   if (input.rest === 'pet-avatar') return acceptUpload(deps, input);
   return undefined;
 }
@@ -33,7 +36,7 @@ export async function handleAvatarRoutes(deps: PetRouteDeps, input: RouteInput):
  * @param input - 已解析的请求（方法、URL、请求体）。
  * @returns 成功，或按原因分档的业务/协议失败。
  */
-async function acceptUpload(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult> {
+async function acceptUpload(deps: AvatarRouteDeps, input: RouteInput): Promise<RouteResult> {
   if (input.method !== 'POST') return methodNotAllowed();
 
   // 参数叫 root 而不是 pet：这里要的是素材根（目录前缀），不是 pets[].id（见 openapi 的 PetIdQuery）。
@@ -53,9 +56,8 @@ async function acceptUpload(deps: PetRouteDeps, input: RouteInput): Promise<Rout
   const base64 = typeof raw === 'object' && raw !== null ? (raw as { base64?: unknown }).base64 : undefined;
   if (typeof base64 !== 'string' || base64 === '') return failResult('bad-request', 'base64 必须是非空字符串');
 
-  // Buffer 解码会静默丢弃非法字符，所以用「重新编码必须与原文一致」确认它是规范 base64。
-  const bytes = Buffer.from(base64, 'base64');
-  if (bytes.length === 0 || bytes.toString('base64') !== base64) return failResult('bad-request', 'base64 不合法');
+  const bytes = decodeCanonicalBase64(base64);
+  if (!bytes) return failResult('bad-request', 'base64 不合法');
   if (bytes.length > MAX_AVATAR_BYTES) return payloadTooLarge('头像超过 768 KiB');
 
   const saved = savePetAvatar(deps.petConfigDir, assetRoot, bytes);

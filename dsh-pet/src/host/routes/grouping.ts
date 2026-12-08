@@ -5,21 +5,53 @@
 import type { RouteResult } from '../http.ts';
 import type { PetRouteDeps, RouteInput } from './types.ts';
 import type { GroupingSurface } from '../grouping-center.ts';
+import { topFieldValid } from '../config/validate.ts';
 import { failResult, invalidJson, methodNotAllowed, okResult } from './result.ts';
+
+type GroupingRouteDeps = Pick<
+  PetRouteDeps,
+  'groupingCenter' | 'requestGroupingCenterMarker' | 'requestGroupingCenterRefresh' | 'requestGroupingGather'
+>;
 
 function isSurface(value: unknown): value is GroupingSurface {
   return value === 'desktop' || value === 'web';
 }
 
 function parseCenter(value: unknown): { x: number; y: number } | null {
-  if (!value || typeof value !== 'object') return null;
+  if (!topFieldValid('groupingFixedCenter', value)) return null;
   const point = value as Record<string, unknown>;
-  const x = Number(point.x);
-  const y = Number(point.y);
-  return Number.isFinite(x) && x >= 0 && x <= 1 && Number.isFinite(y) && y >= 0 && y <= 1 ? { x, y } : null;
+  return { x: Number(point.x), y: Number(point.y) };
 }
 
-export async function handleGroupingRoutes(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
+export async function handleGroupingRoutes(
+  deps: GroupingRouteDeps,
+  input: RouteInput,
+): Promise<RouteResult | undefined> {
+  if (input.rest === 'grouping-center/gather') {
+    if (input.method !== 'POST') return methodNotAllowed();
+    if (!deps.requestGroupingGather) return failResult('desktop-runtime-unavailable', '桌面 Helper 当前不可用');
+    let oneShot = false;
+    if (input.body) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(input.body);
+      } catch {
+        return invalidJson();
+      }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return invalidJson();
+      oneShot = (parsed as Record<string, unknown>).oneShot === true;
+    }
+    try {
+      const result = await deps.requestGroupingGather({ oneShot });
+      if (result.ok) return okResult({ ok: true });
+      if (result.reason === 'center-unavailable') {
+        return failResult('grouping-center-unavailable', '当前没有有效的虚拟中心点，或屏幕布局已变化');
+      }
+      return failResult('desktop-runtime-unavailable', '未能立即聚集桌宠，请确认桌面 Helper 正在运行');
+    } catch {
+      return failResult('desktop-runtime-unavailable', '未能立即聚集桌宠，请确认桌面 Helper 正在运行');
+    }
+  }
   if (input.rest === 'grouping-center/refresh') {
     if (input.method !== 'POST') return methodNotAllowed();
     let parsed: unknown;
@@ -41,6 +73,7 @@ export async function handleGroupingRoutes(deps: PetRouteDeps, input: RouteInput
       const result = await deps.requestGroupingCenterRefresh({
         intervalSec,
         confineToScreen: payload.confineToScreen === true,
+        groupingEnabled: payload.groupingEnabled === true,
       });
       if (!result.ok) {
         return failResult(

@@ -11,8 +11,16 @@ import type { PetRouteDeps, RouteInput } from './types.ts';
 import type { RouteResult } from '../http.ts';
 import { failResult, methodNotAllowed, okResult } from './result.ts';
 
+type EnvironmentRouteDeps = Pick<
+  PetRouteDeps,
+  'configPaths' | 'environment' | 'lockBlocked' | 'log' | 'requirePet' | 'state' | 'surfaceBlocked'
+>;
+
 /** 环境领域：未命中返回 undefined，命中返回应答。 */
-export async function handleEnvironmentRoutes(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
+export async function handleEnvironmentRoutes(
+  deps: EnvironmentRouteDeps,
+  input: RouteInput,
+): Promise<RouteResult | undefined> {
   const { configPaths, environment, lockBlocked, requirePet, state, surfaceBlocked } = deps;
   const { method, rest, url } = input;
 

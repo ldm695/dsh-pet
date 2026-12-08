@@ -7,7 +7,7 @@
  * @module dsh-pet/src/shared/physics/throw
  */
 import { type PhysicsParams, type Rect } from '../types.ts';
-import { indexAtPoint, nearestIndex, rectBottom, rectRight } from '../displays.ts';
+import { indexAtPoint, nearestIndex, rectBottom, rectRight } from '../display-region.ts';
 import { DEFAULT_PHYSICS, MAX_STEP_DT, SUBSTEP_MAX, SUBSTEP_PX } from './constants.ts';
 import { type ContactEdge, isRestingOnContacts, resolveContact } from './contact.ts';
 

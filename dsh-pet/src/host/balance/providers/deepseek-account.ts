@@ -3,13 +3,28 @@
  *
  * 没有 API Key，也不发 HTTP：凭证是 DSH 账号服务持有的授权记录，只经调用方注入的
  * resolveAccount 取快照。展示口径与 deepseek-official 一致，差异只在取数。
- * 档位基准与峰谷取自 ./deepseek-common.ts。
+ * 余额基准取自 ./deepseek-common.ts，峰谷计价取自 ./deepseek-pricing.ts。
  *
  * @module dsh-pet/src/host/balance/providers/deepseek-account
  */
-import { deepseekFullBalance, deepseekPricingTier } from '../deepseek-common.ts';
-import { money, obj, sumMoney } from '../internal.ts';
+import { deepseekFullBalance } from '../deepseek-common.ts';
+import { deepseekPricingTier } from '../deepseek-pricing.ts';
+import { recordOf as obj } from '../../response-fields.ts';
+import { str } from '../internal.ts';
 import type { AccountBalanceSnapshot, BalanceProvider, BalanceSuccess } from '../types.ts';
+
+/** DSH 账号金额收敛为两位小数，非法值不伪造为 0。 */
+function money(value: unknown, what: string): string {
+  const raw = str(value, what);
+  const amount = Number(raw);
+  if (!Number.isFinite(amount)) throw new Error('dsh-pet: 账号余额金额非法 ' + what);
+  return amount.toFixed(2);
+}
+
+/** 按整数分相加，避免二进制浮点误差进入余额字符串。 */
+function sumMoney(left: string, right: string): string {
+  return ((Math.round(Number(left) * 100) + Math.round(Number(right) * 100)) / 100).toFixed(2);
+}
 
 /**
  * 账号余额快照 → 成功结果（纯函数，测试可直接喂真实结构）。

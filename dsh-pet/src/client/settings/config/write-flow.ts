@@ -36,20 +36,20 @@ export interface WriteFlowDeps {
   t: (key: string) => string;
   /** 真的删掉选中的宠物（校验与确认都过了才会调）。 */
   onRemove: () => void;
-  /** 确认开启锁屏：同时关闭聚集模式。 */
-  onConfineDisablesGrouping: () => void;
-  /** 确认开启聚集：同时关闭锁屏。 */
-  onGroupingDisablesConfine: () => void;
+  /** 确认启用组合模式；第二个参数表示立即重新排位。 */
+  onModeCombination: (target: 'confineToScreen' | 'groupingEnabled', immediate: boolean) => void;
 }
 
 /** 写路径暴露的三个入口。 */
 export interface WriteFlow {
   /** 保存全部配置；`force` 严格为 `true` 才允许重建损坏文件。 */
-  save: (force?: boolean) => Promise<void>;
+  save: (force?: boolean) => Promise<boolean>;
+  /** 当前待保存配置的内容指纹，供设置页判断成功反馈是否仍对应当前草稿。 */
+  draftFingerprint: () => string;
   /** 请求同步：先弹确认（会覆盖用户层，不能点一下就干）。 */
   requestSync: () => void;
   /** 弹窗确认后的派发。 */
-  confirmDialog: () => void;
+  confirmDialog: (immediate?: boolean) => void;
 }
 
 /**
@@ -61,8 +61,8 @@ export interface WriteFlow {
 export function createWriteFlow(deps: WriteFlowDeps): WriteFlow {
   const { setBusy, setMsg, setDialog, t } = deps;
 
-  const save = async (force = false): Promise<void> => {
-    if (deps.busy()) return;
+  const save = async (force = false): Promise<boolean> => {
+    if (deps.busy()) return false;
     const fields = deps.fields();
     const invalid = validateForm({
       pets: fields.pets,
@@ -76,7 +76,7 @@ export function createWriteFlow(deps: WriteFlowDeps): WriteFlow {
     });
     if (invalid !== null) {
       setMsg({ kind: 'err', text: t(invalid) });
-      return;
+      return false;
     }
     setBusy(true);
     setMsg({ kind: '', text: '' });
@@ -85,30 +85,31 @@ export function createWriteFlow(deps: WriteFlowDeps): WriteFlow {
       if (result.kind === 'ok') {
         // 用落盘后的成品刷新表单快照基线，避免同会话连续编辑种类层宠物时 diffPackWrites 读到旧基线。
         deps.applyConfig(result.merged);
-        setMsg({ kind: 'ok', text: t('saved') });
-        return;
+        setMsg({ kind: 'ok', text: t('saved'), source: 'config-save' });
+        return true;
       }
       if (result.kind === 'corrupt') {
         setDialog({ kind: 'corrupt', path: result.path });
-        return;
+        return false;
       }
       // main 已落盘、部分种类没写成功：必须如实说，否则用户会以为整包都没保存。
       if (result.kind === 'partial') {
         setMsg({ kind: 'err', text: t('savePartial').replace('{names}', result.failed.join('、')) });
-        return;
+        return false;
       }
       if (result.kind === 'partial-control-priority') {
         setMsg({
           kind: 'err',
           text: t('savePartialControlPriority').replace('{names}', result.failed.join('、')),
         });
-        return;
+        return false;
       }
       if (result.kind === 'control-priority') {
         setMsg({ kind: 'err', text: t('controlPriority') });
-        return;
+        return false;
       }
       setMsg({ kind: 'err', text: t(result.kind === 'invalid' ? 'saveInvalid' : 'saveError') });
+      return false;
     } finally {
       setBusy(false);
     }
@@ -130,7 +131,7 @@ export function createWriteFlow(deps: WriteFlowDeps): WriteFlow {
       }
       // 同一份成品既刷新表单也交给容器：编辑列表与渲染列表都由成品派生。
       deps.applyConfig(result.merged);
-      setMsg({ kind: 'ok', text: t('saved') });
+      setMsg({ kind: 'ok', text: t('saved'), source: 'config-save' });
     } finally {
       setBusy(false);
     }
@@ -138,16 +139,16 @@ export function createWriteFlow(deps: WriteFlowDeps): WriteFlow {
 
   return {
     save,
+    draftFingerprint: () => JSON.stringify([deps.fields(), deps.packWrites()]),
     requestSync: () => setDialog({ kind: 'sync' }),
-    confirmDialog: () => {
+    confirmDialog: (immediate = false) => {
       const pending = deps.dialog();
       if (pending === null) return;
       setDialog(null);
       if (pending.kind === 'remove') deps.onRemove();
       else if (pending.kind === 'corrupt') void save(true);
       else if (pending.kind === 'sync') void doSync();
-      else if (pending.kind === 'confineDisablesGrouping') deps.onConfineDisablesGrouping();
-      else if (pending.kind === 'groupingDisablesConfine') deps.onGroupingDisablesConfine();
+      else if (pending.kind === 'modeCombination') deps.onModeCombination(pending.target, immediate);
     },
   };
 }

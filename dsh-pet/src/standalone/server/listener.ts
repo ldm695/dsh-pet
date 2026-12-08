@@ -11,6 +11,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { settingsPage, settingsScript, settingsStyle } from '../settings-page.ts';
 import { readChatPanelScript } from '../chat-panel-asset.ts';
 import { readSettingsIcon } from '../icon.ts';
+import { STANDALONE_AI_PATHS } from '../ai-route-paths.ts';
 import { MAX_REQUEST_BYTES, MAX_SETTINGS_BYTES, boundedRequest } from '../request-body.ts';
 import { type StandaloneLogger } from '../context.ts';
 import { DEFAULT_STANDALONE_PORT, PORT_SCAN_LIMIT } from './options.ts';
@@ -64,11 +65,11 @@ function dispatch(
       return;
     }
     const assets: Record<string, readonly [string, string]> = {
-      '/standalone-ai/': [settingsPage, 'text/html'],
-      '/standalone-ai/settings.js': [settingsScript, 'text/javascript'],
-      '/standalone-ai/settings.css': [settingsStyle, 'text/css'],
+      [STANDALONE_AI_PATHS.page]: [settingsPage, 'text/html'],
+      [STANDALONE_AI_PATHS.settingsScript]: [settingsScript, 'text/javascript'],
+      [STANDALONE_AI_PATHS.settingsStyle]: [settingsStyle, 'text/css'],
     };
-    if (pathname === '/standalone-ai/icon.png') {
+    if (pathname === STANDALONE_AI_PATHS.icon) {
       if (method !== 'GET' && method !== 'HEAD') {
         rejectRequest(res, 405, '仅支持 GET');
         return;
@@ -81,7 +82,7 @@ function dispatch(
       sendIcon(res, icon);
       return;
     }
-    if (pathname === '/standalone-ai/chat-panel.js') {
+    if (pathname === STANDALONE_AI_PATHS.chatPanel) {
       if (method !== 'GET' && method !== 'HEAD') {
         rejectRequest(res, 405, '仅支持 GET');
         return;
@@ -104,11 +105,11 @@ function dispatch(
       sendAsset(res, asset[0], asset[1]);
       return;
     }
-    if (pathname === '/standalone-ai/settings') {
+    if (pathname === STANDALONE_AI_PATHS.settings) {
       void settings(req, res).catch((error: unknown) => fail(res, error, options.logger));
       return;
     }
-    if (pathname === '/standalone-ai/status') {
+    if (pathname === STANDALONE_AI_PATHS.status) {
       if (method !== 'GET') {
         rejectRequest(res, 405, '仅支持 GET');
         return;
@@ -116,15 +117,15 @@ function dispatch(
       aiStatus(req, res);
       return;
     }
-    if (pathname === '/standalone-ai/test') {
+    if (pathname === STANDALONE_AI_PATHS.test) {
       void tester(req, res).catch((error: unknown) => fail(res, error, options.logger));
       return;
     }
-    if (pathname === '/standalone-ai/models') {
+    if (pathname === STANDALONE_AI_PATHS.models) {
       void models(req, res).catch((error: unknown) => fail(res, error, options.logger));
       return;
     }
-    if (pathname === '/standalone-ai/balance') {
+    if (pathname === STANDALONE_AI_PATHS.balance) {
       void balance(req, res).catch((error: unknown) => fail(res, error, options.logger));
       return;
     }
@@ -172,7 +173,7 @@ export function createRequestListener(
     const bodyMethod = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method ?? '');
     // 有正文或写方法都要先走有界读取，避免插件自己无限读。
     if ((hasBody || bodyMethod) && typeof req.on === 'function') {
-      const limit = pathname === '/standalone-ai/settings' ? MAX_SETTINGS_BYTES : MAX_REQUEST_BYTES;
+      const limit = pathname === STANDALONE_AI_PATHS.settings ? MAX_SETTINGS_BYTES : MAX_REQUEST_BYTES;
       void boundedRequest(req, res, limit, options.bodyTimeoutMs)
         .then((bounded) => {
           if (bounded) route(bounded, res, pathname);

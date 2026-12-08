@@ -2,43 +2,12 @@
 
 const { DisplayCoverageTracker, computeDisplayCoverage, normalizeAreas } = require('./display-coverage.js');
 const { canSendToWindow, sendToWindow } = require('./window-send.js');
+const { createTransitionWaiter } = require('./window-transition-waiter.js');
 
 const FULLSCREEN_FADE_MS = 220;
 const SHOW_SETTLE_MS = 260;
 const DISPLAY_CLIP_FADE_MS = 220;
 const ACK_FALLBACK_GRACE_MS = 140;
-
-function createTransitionWaiter() {
-  const waiters = new Map();
-  return {
-    wait(win, id, durationMs) {
-      return new Promise((resolve) => {
-        const timer = setTimeout(
-          () => {
-            waiters.delete(id);
-            resolve();
-          },
-          Math.max(350, durationMs + ACK_FALLBACK_GRACE_MS),
-        );
-        waiters.set(id, { rendererId: win.webContents.id, timer, resolve });
-      });
-    },
-    resolveById(id) {
-      const waiter = waiters.get(id);
-      if (!waiter) return;
-      clearTimeout(waiter.timer);
-      waiters.delete(id);
-      waiter.resolve();
-    },
-    onComplete(event, id) {
-      const waiter = waiters.get(id);
-      if (!waiter || waiter.rendererId !== event.sender.id) return;
-      clearTimeout(waiter.timer);
-      waiters.delete(id);
-      waiter.resolve();
-    },
-  };
-}
 
 function createDisplayVisualController({
   ipcMain,
@@ -54,8 +23,8 @@ function createDisplayVisualController({
   let bodyTransitionSequence = 0;
   let clipTransitionSequence = 0;
   const windowStates = new Map();
-  const bodyWaiter = createTransitionWaiter();
-  const clipWaiter = createTransitionWaiter();
+  const bodyWaiter = createTransitionWaiter(ACK_FALLBACK_GRACE_MS);
+  const clipWaiter = createTransitionWaiter(ACK_FALLBACK_GRACE_MS);
   const reducedMotionByRenderer = new Map();
 
   function findWindowForSender(sender) {

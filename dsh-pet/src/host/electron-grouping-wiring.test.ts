@@ -53,10 +53,12 @@ describe('Electron 聚集中心坐标接线', () => {
 
   test('设置页刷新与手动选点会把桌面中心持久化到宿主', () => {
     const picker = readSource('../../runtime/electron-helper/main/group-picker.js');
+    const centerController = readSource('../../runtime/electron-helper/main/grouping-center-controller.js');
     const ipc = readSource('../../runtime/electron-helper/main/ipc.js');
     const main = readSource('../../runtime/electron-helper/main.js');
-    assert.match(picker, /persistGroupingCenter/);
-    assert.match(picker, /groupingTopologySignature/);
+    assert.match(picker, /createGroupingCenterController/);
+    assert.match(centerController, /persistGroupingCenter/);
+    assert.match(centerController, /groupingTopologySignature/);
     assert.match(ipc, /persistGroupingCenter,/);
     assert.match(main, /PET_ROUTE \+ '\/grouping-center'/);
   });

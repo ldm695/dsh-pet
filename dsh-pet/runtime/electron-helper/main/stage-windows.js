@@ -14,127 +14,21 @@
  * @module dsh-pet/runtime/electron-helper/main/stage-windows
  */
 const path = require('node:path');
-const { TOPMOST_WATCHDOG_ENABLED, TOPMOST_WATCHDOG_TICK_MS } = require('../topmost-watchdog.js');
 const { FULLSCREEN_FADE_MS, SHOW_SETTLE_MS } = require('./display-visual-controller.js');
-const { rectsIntersect } = require('./display-topology-guard.js');
+const { rectsIntersect, pointInRects, normalizeRectList } = require('./display-geometry.js');
 const { TRAY_HIDE_FADE_MS, fadeOutWindow, fadeInWindow } = require('./window-fade.js');
 const { isAbortedNavigationError, sendToWindow } = require('./window-send.js');
+const { STAGE_FALLBACK_OPACITY, ensureStageToolWindowStyle } = require('./stage-window-style.js');
 const {
-  applyDisplayPriorityToWindows,
-  buildCommonWindowQuery,
-  buildCurrentDeskGeometry,
-  createPetStateBroadcaster,
-  createStartupStagger,
   createTaskbarWatchdog,
-  flushWindowPoses,
-  petsFromEnv,
-} = require('./window-common.js');
-
-const POINTER_POLL_MS = 60;
-const GWL_EXSTYLE = -20;
-const WS_EX_TOOLWINDOW = 0x00000080;
-const WS_EX_APPWINDOW = 0x00040000;
-const SWP_NOSIZE = 0x0001;
-const SWP_NOMOVE = 0x0002;
-const SWP_NOZORDER = 0x0004;
-const SWP_NOACTIVATE = 0x0010;
-const SWP_FRAMECHANGED = 0x0020;
-const STAGE_FALLBACK_OPACITY = 254 / 255;
-
-let win32ToolStyleApi = undefined;
-
-/**
- * 延迟加载 Win32 user32 扩展样式接口：
- * 给全屏透明舞台窗加上 WS_EX_TOOLWINDOW 后，抖音/浏览器等 Chromium 应用的
- * NativeWindowOcclusionTrackerWin 会在遮挡判定里直接跳过本窗，避免拖动或点击时被误判为全屏遮挡而卡死画面。
- */
-function getWin32ToolStyleApi() {
-  if (win32ToolStyleApi !== undefined) return win32ToolStyleApi;
-  if (process.platform !== 'win32') {
-    win32ToolStyleApi = null;
-    return null;
-  }
-  try {
-    const koffi = require('koffi');
-    const user32 = koffi.load('user32.dll');
-    win32ToolStyleApi = {
-      getWindowLong: user32.func('int32_t __stdcall GetWindowLongW(uintptr_t hWnd, int32_t nIndex)'),
-      setWindowLong: user32.func('int32_t __stdcall SetWindowLongW(uintptr_t hWnd, int32_t nIndex, int32_t dwNewLong)'),
-      setWindowPos: user32.func(
-        'int32_t __stdcall SetWindowPos(uintptr_t hWnd, uintptr_t hWndInsertAfter, int32_t X, int32_t Y, int32_t cx, int32_t cy, uint32_t uFlags)',
-      ),
-    };
-  } catch (error) {
-    console.warn(
-      '[dsh-pet stage] win32 WS_EX_TOOLWINDOW init failed, falling back to opacity:',
-      String(error?.message || error),
-    );
-    win32ToolStyleApi = null;
-  }
-  return win32ToolStyleApi;
-}
-
-function ensureStageToolWindowStyle(win) {
-  if (process.platform !== 'win32' || !win || win.isDestroyed()) return false;
-  const api = getWin32ToolStyleApi();
-  if (!api) {
-    try {
-      if (
-        typeof win.setOpacity === 'function' &&
-        (typeof win.getOpacity !== 'function' || win.getOpacity() > STAGE_FALLBACK_OPACITY)
-      ) {
-        win.setOpacity(STAGE_FALLBACK_OPACITY);
-      }
-    } catch {
-      /* ignore fallback failure */
-    }
-    return false;
-  }
-  const buf = win.getNativeWindowHandle();
-  if (!buf || buf.length < 4) return false;
-  try {
-    const hwnd = buf.length >= 8 ? buf.readBigUInt64LE(0) : BigInt(buf.readUInt32LE(0));
-    if (hwnd === 0n) return false;
-    const cur = api.getWindowLong(hwnd, GWL_EXSTYLE) >>> 0;
-    const next = ((cur | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW) >>> 0;
-    if (next === cur) return true;
-    api.setWindowLong(hwnd, GWL_EXSTYLE, next | 0);
-    api.setWindowPos(hwnd, 0n, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
-    return true;
-  } catch (error) {
-    console.warn('[dsh-pet stage] apply WS_EX_TOOLWINDOW failed:', String(error?.message || error));
-    return false;
-  }
-}
-
-function pointInRects(x, y, rects) {
-  if (!Array.isArray(rects) || rects.length === 0) return false;
-  for (const r of rects) {
-    if (x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height) return true;
-  }
-  return false;
-}
-
-function normalizeRectList(list, maxW, maxH) {
-  if (!Array.isArray(list)) return [];
-  const out = [];
-  for (const item of list) {
-    if (!item) continue;
-    const rawX = Number(item.x);
-    const rawY = Number(item.y);
-    const rawW = Number(item.width);
-    const rawH = Number(item.height);
-    if (![rawX, rawY, rawW, rawH].every(Number.isFinite) || rawW <= 0 || rawH <= 0) continue;
-    const x0 = Math.max(0, Math.floor(rawX));
-    const y0 = Math.max(0, Math.floor(rawY));
-    const x1 = Number.isFinite(maxW) ? Math.min(Math.round(maxW), Math.ceil(rawX + rawW)) : Math.ceil(rawX + rawW);
-    const y1 = Number.isFinite(maxH) ? Math.min(Math.round(maxH), Math.ceil(rawY + rawH)) : Math.ceil(rawY + rawH);
-    if (x1 > x0 && y1 > y0) {
-      out.push({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 });
-    }
-  }
-  return out;
-}
+  createWindowVisibilityMonitor,
+  startTopmostWatchdog,
+} = require('./window-runtime-watchers.js');
+const { createStartupStagger } = require('./startup-stagger.js');
+const { buildCommonWindowQuery, buildCurrentDeskGeometry, petsFromEnv } = require('./window-launch-context.js');
+const { createPetStateBroadcaster, POINTER_POLL_MS } = require('./pet-state-broadcaster.js');
+const { applyDisplayPriorityToWindows } = require('./window-display-policy.js');
+const { flushWindowPoses } = require('./window-pose-flush.js');
 
 function createStageWindows({
   BrowserWindow,
@@ -171,6 +65,8 @@ function createStageWindows({
   const occlusionSeq = new Map();
   /** 已完成 bootStageMode 并注册 pet:stage-adopt 监听的舞台窗 win.id 集合 */
   const readyStageWindows = new Set();
+  /** 等待舞台渲染端完成宠物接管的调用：win.id -> waiter[] */
+  const stageReadyWaiters = new Map();
   /** 尚未就绪的新建/重载舞台窗的待接管宠物队列：win.id -> Map<petId, payload> */
   const pendingStageAdopts = new Map();
   /** 跨屏碰撞站场：petId -> { x, y, vx, vy, size, bottomPad } */
@@ -335,27 +231,6 @@ function createStageWindows({
     if (!pointerFallbackTimer) return;
     clearInterval(pointerFallbackTimer);
     pointerFallbackTimer = null;
-  }
-
-  function startTopmostWatchdog(win) {
-    let lastTopmostAssertMs = Date.now();
-    const topmostTimer = setInterval(() => {
-      const nowMs = Date.now();
-      const due = shouldReassertTopmost(
-        {
-          nowMs,
-          lastAssertMs: lastTopmostAssertMs,
-          destroyed: win.isDestroyed(),
-          visible: win.isVisible(),
-          paused: pointerFallbackPaused,
-        },
-        TOPMOST_WATCHDOG_ENABLED,
-      );
-      if (!due || currentDisplayPriority === 'normal') return;
-      lastTopmostAssertMs = nowMs;
-      win.setAlwaysOnTop(true, topmostLevel(process.platform));
-    }, TOPMOST_WATCHDOG_TICK_MS);
-    return () => clearInterval(topmostTimer);
   }
 
   const {
@@ -557,21 +432,7 @@ function createStageWindows({
         (currentDisplayPriority !== 'hide-on-fullscreen' &&
           currentDisplayPriority !== 'hide-on-fullscreen-or-maximized'),
     });
-    win.webContents.setBackgroundThrottling(false);
-
-    let lastWindowHidden = null;
-    const syncWindowVisibility = () => {
-      if (win.isDestroyed()) return;
-      const hidden = !win.isVisible() || win.isMinimized();
-      if (hidden !== lastWindowHidden) {
-        lastWindowHidden = hidden;
-        win.webContents.setBackgroundThrottling(hidden);
-        sendToWindow(win, 'pet:window-visibility', { hidden });
-      }
-    };
-    for (const eventName of ['show', 'hide', 'minimize', 'restore']) win.on(eventName, syncWindowVisibility);
-    const windowVisibilityTimer = setInterval(syncWindowVisibility, 1000);
-    windowVisibilityTimer.unref?.();
+    const windowVisibility = createWindowVisibilityMonitor(win, sendToWindow);
 
     win.webContents.once('destroyed', () => {
       for (const [petId, owner] of [...windows.entries()]) {
@@ -582,7 +443,7 @@ function createStageWindows({
     win.webContents.on('did-finish-load', () => {
       win.webContents.setZoomFactor(scale);
       win.setContentBounds(bounds, false);
-      syncWindowVisibility();
+      windowVisibility.sync();
       sendToWindow(win, 'pet:occluded-displays', getOccludedDisplayIndexes());
     });
     setWindowIgnore(win, true);
@@ -618,7 +479,13 @@ function createStageWindows({
       }, 600);
     });
 
-    const stopTopmostWatchdog = startTopmostWatchdog(win);
+    const stopTopmostWatchdog = startTopmostWatchdog({
+      win,
+      shouldReassertTopmost,
+      topmostLevel,
+      isPaused: () => pointerFallbackPaused,
+      getDisplayPriority: () => currentDisplayPriority,
+    });
     win.on('closed', () => {
       if (stageWindows.get(displayId) === win) stageWindows.delete(displayId);
       for (const [petId, owner] of [...windows.entries()]) {
@@ -636,8 +503,14 @@ function createStageWindows({
       occludedDisplayFlags.delete(displayId);
       readyStageWindows.delete(win.id);
       pendingStageAdopts.delete(win.id);
+      const waiters = stageReadyWaiters.get(win.id) || [];
+      stageReadyWaiters.delete(win.id);
+      for (const waiter of waiters) {
+        clearTimeout(waiter.timeout);
+        waiter.reject(new Error('等待桌面舞台重新加载时窗口已关闭'));
+      }
       stopTopmostWatchdog();
-      clearInterval(windowVisibilityTimer);
+      windowVisibility.stop();
       if (stageWindows.size === 0) stopPointerFallbackLoop();
     });
 
@@ -759,6 +632,12 @@ function createStageWindows({
             })
             .catch((error) => {
               if (isAbortedNavigationError(error)) return;
+              const waiters = stageReadyWaiters.get(win.id) || [];
+              stageReadyWaiters.delete(win.id);
+              for (const waiter of waiters) {
+                clearTimeout(waiter.timeout);
+                waiter.reject(error);
+              }
               console.error(`[dsh-pet-desktop-helper] stage reload failed (display=${displayId}):`, error);
             });
         } else if (petsMembershipChanged) {
@@ -807,12 +686,54 @@ function createStageWindows({
       windows.set(petId, win);
     }
     readyStageWindows.add(win.id);
+    const waiters = stageReadyWaiters.get(win.id) || [];
+    stageReadyWaiters.delete(win.id);
+    for (const waiter of waiters) {
+      clearTimeout(waiter.timeout);
+      waiter.resolve();
+    }
     if (pendingForWin && pendingForWin.size > 0) {
       pendingStageAdopts.delete(win.id);
       for (const payload of pendingForWin.values()) {
         sendToWindow(win, 'pet:stage-adopt', payload);
       }
     }
+  }
+
+  /** 等待每个舞台 renderer 完成 boot 并声明宠物，确保其 IPC 监听已就绪。 */
+  function waitForRendererReady() {
+    return Promise.all(
+      uniqueStageWindows().map((win) => {
+        if (readyStageWindows.has(win.id)) return Promise.resolve();
+        return new Promise((resolve, reject) => {
+          const waiters = stageReadyWaiters.get(win.id) || [];
+          const waiter = {
+            resolve,
+            reject,
+            timeout: setTimeout(() => {
+              const current = stageReadyWaiters.get(win.id) || [];
+              stageReadyWaiters.set(
+                win.id,
+                current.filter((entry) => entry !== waiter),
+              );
+              if (stageReadyWaiters.get(win.id)?.length === 0) stageReadyWaiters.delete(win.id);
+              reject(new Error('等待桌面舞台完成初始化超时'));
+            }, 15_000),
+          };
+          stageReadyWaiters.set(win.id, [...waiters, waiter]);
+          if (readyStageWindows.has(win.id)) {
+            const current = stageReadyWaiters.get(win.id) || [];
+            stageReadyWaiters.set(
+              win.id,
+              current.filter((entry) => entry !== waiter),
+            );
+            if (stageReadyWaiters.get(win.id)?.length === 0) stageReadyWaiters.delete(win.id);
+            clearTimeout(waiter.timeout);
+            resolve();
+          }
+        });
+      }),
+    );
   }
 
   function updateStageRegions(win, payload) {
@@ -1028,6 +949,7 @@ function createStageWindows({
     uniqueWindows: uniqueStageWindows,
     create: createPetWindows,
     reconcile: reconcilePetWindows,
+    waitForRendererReady,
     closeAll: closeAllPetWindows,
     geometry: deskGeometry,
     setWindowIgnore,

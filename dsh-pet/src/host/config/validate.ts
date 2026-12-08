@@ -5,10 +5,13 @@
  * 必须始终成立：校验规则与读取侧同一套，写回时不得放宽。
  * @module dsh-pet/src/host/config/validate
  */
-import { FONT_SIZE_MAX, FONT_SIZE_MIN } from '../../shared/fonts.ts';
+import { fontFamilyAndSizeValid } from '../../shared/fonts.ts';
+import { isModelSelectionValid } from '../../shared/model-selection.ts';
+import { isFiniteNonNegativeNumber } from '../../shared/numeric-validation.ts';
 import { MAX_GROUP_CENTER_INTERVAL_SEC, MIN_GROUP_CENTER_INTERVAL_SEC } from '../../shared/pet-grouping.ts';
+import { physicsNumericFieldsValid } from '../../shared/physics/validation.ts';
 import { VOICE_ID_PATTERN } from '../voice/types.ts';
-import { DESKTOP_WINDOW_MODE_SET, FONT_FAMILY_SET, PET_DISPLAY_PRIORITY_SET, UI_THEME_SET } from './constants.ts';
+import { DESKTOP_WINDOW_MODE_SET, PET_DISPLAY_PRIORITY_SET, UI_THEME_SET } from './constants.ts';
 
 /** 内置玩法动画的槽位数：`animations.baifan` 必须恰好这么多个（顺序是玩法契约，见 shared/types 的 Animations）。 */
 const ACTIVITY_SLOTS = 5;
@@ -100,7 +103,7 @@ function weightsValid(w: unknown): boolean {
   const weights = w as Record<string, unknown>;
   for (const key of ['idle', 'turn', 'move']) {
     const v = Number(weights[key]);
-    if (!Number.isFinite(v) || v < 0) return false;
+    if (!isFiniteNonNegativeNumber(v)) return false;
   }
   return true;
 }
@@ -109,23 +112,10 @@ function weightsValid(w: unknown): boolean {
  *  ceilingBounce / petCollision 为布尔、throwPower > 0（有限数字）。
  *  hapticEnabled / tiltGravity / shakeThrow 为可选布尔（旧配置没有这几个键）。 */
 export function physicsValid(value: unknown): boolean {
-  if (!value || typeof value !== 'object') return false;
+  if (!physicsNumericFieldsValid(value)) return false;
   const p = value as Record<string, unknown>;
-  const g = Number(p.gravity);
-  const r = Number(p.restitution);
-  const f = Number(p.groundFriction);
-  const tp = Number(p.throwPower);
   return (
-    Number.isFinite(g) &&
-    g >= 0 &&
-    Number.isFinite(r) &&
-    r >= 0 &&
-    r <= 1 &&
-    Number.isFinite(f) &&
-    f >= 0 &&
     typeof p.ceilingBounce === 'boolean' &&
-    Number.isFinite(tp) &&
-    tp > 0 &&
     typeof p.petCollision === 'boolean' &&
     // 可选：旧配置（与手写配置）没有这三个键，各按默认处理（三个都按开处理），
     // 缺键不算整段非法。
@@ -141,9 +131,7 @@ export function physicsValid(value: unknown): boolean {
 export function fontValid(value: unknown): boolean {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const f = value as Record<string, unknown>;
-  if (typeof f.family !== 'string' || !FONT_FAMILY_SET.has(f.family)) return false;
-  const size = Number(f.size);
-  if (!Number.isFinite(size) || size < FONT_SIZE_MIN || size > FONT_SIZE_MAX) return false;
+  if (!fontFamilyAndSizeValid(f)) return false;
   if (typeof f.followPet !== 'boolean') return false;
   if (f.applyToSettingsPage !== undefined && typeof f.applyToSettingsPage !== 'boolean') return false;
   if (f.applyToContextMenu !== undefined && typeof f.applyToContextMenu !== 'boolean') return false;
@@ -154,10 +142,7 @@ export function fontValid(value: unknown): boolean {
  *  要么都留空（= 跟随当前对话的模型）要么都非空——只填一半会拼出「用 A 家的模型名去问 B 家」
  *  这种必然失败的组合，按非法处理（告警 + 取默认）。 */
 export function modelSelectionValid(value: unknown): boolean {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  const m = value as Record<string, unknown>;
-  if (typeof m.provider !== 'string' || typeof m.model !== 'string') return false;
-  return (m.provider.trim() === '') === (m.model.trim() === '');
+  return isModelSelectionValid(value);
 }
 
 /** workStatusTexts 段校验：二维数组——外层每项都是非空字符串数组（档位文案，每档可多句随机）；空数组不可用 */
@@ -181,12 +166,12 @@ export function topFieldValid(key: string, value: unknown): boolean {
       return typeof value === 'boolean';
     case 'chatMemoryRounds': {
       const n = Number(value);
-      return Number.isFinite(n) && n >= 0;
+      return isFiniteNonNegativeNumber(n);
     }
     case 'chatImageLimit': {
       // 对话配图张数上限：非负数字（0 = 不限制）；小数按消费者 Math.floor 取整
       const n = Number(value);
-      return Number.isFinite(n) && n >= 0;
+      return isFiniteNonNegativeNumber(n);
     }
     case 'notificationsEnabled':
       return typeof value === 'boolean';

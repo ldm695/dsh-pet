@@ -39,7 +39,7 @@ const baseProps = {
 };
 
 describe('GroupingCard —— 独立聚集模式卡', () => {
-  test('五部分都在：聚集、固定聚焦点、刷新、手动选点和刷新周期', () => {
+  test('聚集卡显示设置项和全部桌面操作按钮', () => {
     const previous = (globalThis as { dshPetGrouping?: unknown }).dshPetGrouping;
     (globalThis as { dshPetGrouping?: unknown }).dshPetGrouping = {
       refresh: async () => ({ ok: false }),
@@ -54,7 +54,7 @@ describe('GroupingCard —— 独立聚集模式卡', () => {
       const labels = all.filter((node) => node.tag === 'button').map((node) => node.props.children);
       assert.equal(checkboxes.length, 2);
       assert.ok(number);
-      assert.deepEqual(labels, ['groupingShowCenter', 'groupingRefresh', 'groupingPick']);
+      assert.deepEqual(labels, ['groupingShowCenter', 'groupingRefresh', 'groupingPick', 'groupingGatherNow']);
     } finally {
       (globalThis as { dshPetGrouping?: unknown }).dshPetGrouping = previous;
     }

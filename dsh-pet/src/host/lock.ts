@@ -1,3 +1,6 @@
+import type { StateSurface } from '../shared/state-types.ts';
+import type { LockState } from '../shared/state.ts';
+
 /**
  * 宠物占用锁（host 半侧的内存独占锁）：第三方演联动时把这只宠物独占给自己。
  *
@@ -35,9 +38,7 @@ const CAUSE_TEXT: Record<LockCause, string> = {
 };
 
 /** 写进 `pets.<id>.lock` 的载荷（渲染端据此冻结 / 解冻）。 */
-export type LockLeafData =
-  | { locked: true; expiresAt: number; targetSurface?: 'web' | 'desktop' }
-  | { locked: false; targetSurface?: 'web' | 'desktop' };
+export type LockLeafData = LockState;
 
 /** 一条占用记录（内存态）。 */
 interface LockRecord {
@@ -48,7 +49,7 @@ interface LockRecord {
   /** 到点即视为没有（懒判，没有定时器）。 */
   expiresAt: number;
   /** 仅由指定渲染端应用这把锁；缺省表示两端共享。 */
-  targetSurface?: 'web' | 'desktop';
+  targetSurface?: StateSurface;
 }
 
 /** 墓碑：这把锁是怎么没的（保留到该宠物建立新锁为止，否则 cause 只能永远回 unknown）。 */
@@ -184,12 +185,7 @@ export class LockStore {
    * 「有 id + 当前无锁」一律报错，不复活：过期 / 被释放 / 被抢占之后拿旧编号来续期，不能借这条路
    * 把锁重新建起来——否则「我丢了锁」这件事会被悄悄抹掉，持锁者会以为演出还在继续。
    */
-  acquire(args: {
-    petId: string;
-    lockId?: unknown;
-    ttl?: unknown;
-    targetSurface?: 'web' | 'desktop';
-  }): LockAcquireDecision {
+  acquire(args: { petId: string; lockId?: unknown; ttl?: unknown; targetSurface?: StateSurface }): LockAcquireDecision {
     const { petId } = args;
     const renewId = normalizeLockId(args.lockId);
     if (renewId === null) return { ok: false, reason: 'bad-request', message: 'lockId 必须是字符串' };

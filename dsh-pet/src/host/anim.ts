@@ -4,22 +4,20 @@
  * 不负责播放，也不写 S；与右键菜单「动作」树复用同一个动作处理函数。动画名必须落在允许集合里——
  * 播放端没有兜底（名字即文件名，404 表现为「点了没反应」），所以这条校验是硬要求，且必须能
  * 脱离 HTTP 单测。允许集合 = 菜单三级树叶里所有 anim 的并集 ∪ 玩法自带动画（`animations.baifan`）：
- * 前者的来源是 src/shared/menu.ts 的 buildMenuTree()（宿主不 import src/shared，故自包含一份），
- * 后者不进菜单、但同样是本插件自有素材（吃白饭按名字点播它）。只依赖成品配置，不碰文件系统。
+ * 前者与 src/shared/menu.ts 的 buildMenuTree() 保持一致；这里单独读取 unknown 配置以容忍不完整输入，
+ * 并额外加入不进菜单的玩法动画（吃白饭按名字点播）。共享菜单树只接受成品配置且承担 UI 分组，
+ * 直接让点播校验依赖菜单节点会混合接口校验与 UI 投影。只依赖配置，不碰文件系统。
  * 契约见 API.md 与 openapi.yaml。
  * @module dsh-pet/src/host/anim
  */
 
-import { findPetInstance } from './config.ts';
+import { stringPool } from './config/string-pool.ts';
+import { resolveRequestedPet } from './requested-pet.ts';
+import type { PetFacing } from '../shared/state-types.ts';
+export type { PetFacing } from '../shared/state.ts';
 
 /** 点播失败的分类；路由原样透出给调用方。 */
 export type AnimFailure = 'bad-request' | 'pet-required' | 'unknown-pet' | 'unknown-animation';
-
-/**
- * 朝向：`left` = 素材原样，`right` = 镜像（渲染端贴 `scaleX(-1)`）。
- * 与 shared/state.ts 的同名联合体是两份（宿主不 import src/shared），改动时两边要一起改。
- */
-export type PetFacing = 'left' | 'right';
 
 /**
  * 决策结论：通过则给出最终要写进 S 的内容（`name` 与 `url` 恰好一个），否则给出显式原因。
@@ -29,17 +27,12 @@ export type AnimDecision =
   | { ok: true; petId: string; name?: string; url?: string; facing?: PetFacing }
   | { ok: false; reason: AnimFailure; message: string };
 
-/** 配置里的池子收窄：非数组、非字符串项一律丢弃。 */
-function strings(v: unknown): string[] {
-  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x !== '') : [];
-}
-
 /** 朝向收窄：只认两个字面量，其余（大小写、空白、非字符串）一律不算。 */
 const petFacing = (v: unknown): PetFacing | null => (v === 'left' || v === 'right' ? v : null);
 
 /**
  * 该条目的 animations 配置 → 可点播的动画名（去重，保持首次出现顺序）。
- * 池子与顺序对齐 src/shared/menu.ts 的 buildMenuTree()：待机 → 转向 → 拖拽 → 点击回应 →
+ * 菜单池与顺序对齐 src/shared/menu.ts 的 buildMenuTree()：待机 → 转向 → 拖拽 → 点击回应 →
  * 移动 → 随机动作分类 → 事件（数组槽位展平）；菜单池之后追加玩法池（`baifan`）。
  */
 export function animationNames(animations: unknown): string[] {
@@ -49,10 +42,10 @@ export function animationNames(animations: unknown): string[] {
     for (const n of names) if (!out.includes(n)) out.push(n);
   };
 
-  push(strings(a.idle));
-  push(strings(a.turn));
-  push(strings(a.drag));
-  push(strings(a.clicks));
+  push(stringPool(a.idle));
+  push(stringPool(a.turn));
+  push(stringPool(a.drag));
+  push(stringPool(a.clicks));
 
   // 移动：actions 是 { name, ... } 对象数组，只取 name
   const moves = (a.moves && typeof a.moves === 'object' ? a.moves : {}) as Record<string, unknown>;
@@ -67,7 +60,7 @@ export function animationNames(animations: unknown): string[] {
   // config 随机动作分类：每个分类一个 actions 池
   if (Array.isArray(a.categories)) {
     for (const c of a.categories) {
-      if (c && typeof c === 'object') push(strings((c as { actions?: unknown }).actions));
+      if (c && typeof c === 'object') push(stringPool((c as { actions?: unknown }).actions));
     }
   }
 
@@ -79,14 +72,14 @@ export function animationNames(animations: unknown): string[] {
     const names: string[] = [];
     for (const slot of pool) {
       if (typeof slot === 'string') names.push(slot);
-      else names.push(...strings(slot));
+      else names.push(...stringPool(slot));
     }
     push(names);
   }
 
   // 玩法自带动画（吃白饭）：不在菜单树上，但同样是本插件自有素材，按名字点播。
   // 追加在最后：菜单池的顺序被菜单树口径与顺序测试钉住，新玩法不该插进菜单序列中间。
-  push(strings(a.baifan));
+  push(stringPool(a.baifan));
 
   return out;
 }
@@ -148,12 +141,9 @@ export function decideAnim(args: {
 
   // pet 必填且必须真实存在（与 /broadcast、/position 同一口径）：绝不默认退到「当前桌宠」——
   // 那是有效宠物列表第一只，落点随用户 /pet 操作而变，第三方无从预期。
-  const petId = String(requested ?? '').trim();
-  if (!petId) return { ok: false, reason: 'pet-required', message: 'pet 必填：要指定操作哪只桌宠' };
-  // 一次查找同时给出「存在性」与「所属条目」（动画池按条目取）：校验与取值用同一份结果，
-  // 后面不必再查一次。
-  const found = findPetInstance(cfg, petId);
-  if (!found) return { ok: false, reason: 'unknown-pet', message: '没有这只桌宠：' + petId };
+  const found = resolveRequestedPet(cfg, requested);
+  if (!found.ok) return found;
+  const { petId } = found;
 
   // url 形态：地址合法即放行，不查动画池、也不要求素材真的取得到——播放端对取不到的地址没有
   // 兜底（浏览器 fetch 失败 / 桌面 video error），会经回执如实报 failed，而不是在这里猜。

@@ -9,6 +9,7 @@
  */
 import { ROUTE_PATH } from './constants.ts';
 import type { VoiceTarget } from './state.ts';
+import { createVoiceAudio } from './voice-audio.ts';
 
 /** 当前音色；空串 = 不指定，由宿主用默认音色。 */
 let voiceName = '';
@@ -367,24 +368,20 @@ async function speak(text: string, canPlayHidden = false, petId?: string): Promi
   const isCurrent = (): boolean => token === slot.seq;
   stopSlotAudio(slot);
   try {
-    const response = await fetch(voiceBase + '/voice/speak', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ text, ...(voiceName ? { voice: voiceName } : {}) }),
+    const result = await createVoiceAudio({
+      url: voiceBase + '/voice/speak',
+      text,
+      voiceName,
+      volume: voiceVolume,
       signal: speakSignal(),
+      isCurrent,
     });
-    if (!isCurrent()) return;
-    if (!response.ok || !(response.headers.get('content-type') ?? '').includes('audio')) {
+    if (result.kind === 'stale') return;
+    if (result.kind === 'invalid-response') {
       setVoiceState('failed', petId);
       return;
     }
-    const objectUrl = URL.createObjectURL(await response.blob());
-    if (!isCurrent()) {
-      URL.revokeObjectURL(objectUrl);
-      return;
-    }
-    const audio = new Audio(objectUrl);
-    audio.volume = voiceVolume;
+    const { audio, objectUrl } = result;
     // 合成期间页面被藏起来：这一句不补播，直接丢掉——除非这句自带后台许可（通知类）。
     if (!canPlayHidden && typeof document !== 'undefined' && document.hidden) {
       URL.revokeObjectURL(objectUrl);
@@ -455,24 +452,20 @@ async function playManual(text: string, onPhase?: (phase: SpeakPhase) => void): 
   if (token !== manualSeq) return; // 等配置期间又被点了一次：这次直接让位
   onPhase?.('loading');
   try {
-    const response = await fetch(voiceBase + '/voice/speak', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ text, ...(voiceName ? { voice: voiceName } : {}) }),
+    const result = await createVoiceAudio({
+      url: voiceBase + '/voice/speak',
+      text,
+      voiceName,
+      volume: voiceVolume,
       signal: speakSignal(),
+      isCurrent: () => token === manualSeq && !voiceSuppressed,
     });
-    if (token !== manualSeq || voiceSuppressed) return;
-    if (!response.ok || !(response.headers.get('content-type') ?? '').includes('audio')) {
+    if (result.kind === 'stale') return;
+    if (result.kind === 'invalid-response') {
       onPhase?.('failed');
       return;
     }
-    const objectUrl = URL.createObjectURL(await response.blob());
-    if (token !== manualSeq || voiceSuppressed) {
-      URL.revokeObjectURL(objectUrl);
-      return;
-    }
-    const audio = new Audio(objectUrl);
-    audio.volume = voiceVolume;
+    const { audio, objectUrl } = result;
     audio.onended = () => {
       URL.revokeObjectURL(objectUrl);
       if (manualAudio === audio) {

@@ -9,6 +9,7 @@
 import { join } from 'node:path';
 
 import type { ConfigPaths } from '../host/config.ts';
+import { isDesktopVisible as isDesktopDisplayVisible } from '../shared/config.ts';
 import { DEFAULT_STANDALONE_PORT } from './server.ts';
 
 /** 解析后的命令行选项。 */
@@ -92,6 +93,5 @@ export function describePets(pets: Record<string, unknown>[]): string {
  * @returns 是否会出现在桌面。
  */
 export function isDesktopVisible(pet: Record<string, unknown>): boolean {
-  const display = pet.display;
-  return display === 'desktop' || display === 'both';
+  return isDesktopDisplayVisible(pet.display);
 }

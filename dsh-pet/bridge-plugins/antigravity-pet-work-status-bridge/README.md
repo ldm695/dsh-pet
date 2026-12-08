@@ -19,6 +19,14 @@
 > - 本插件刻意不注册 `PreToolUse`（Antigravity 的 `PreToolUse` 强制要求权限 `decision`），从而保证完全不干预或削弱任何工具审批弹窗。
 > - 桌宠宿主会将同一客户端（`antigravity`）下的多个并行对话折叠为唯一 1 只桌宠槽位，并按“进行中优先于终态”合并；多个 Antigravity 对话并行或仍有后台任务未结束（`fullyIdle === false`）时，不会提前切到完成态。
 
+## 源码组成
+
+| 文件 | 职责 |
+|---|---|
+| `hooks/bridge.cjs` | 接收 Antigravity 钩子输入，协调快照持久化与心跳进程。 |
+| `hooks/bridge-storage.cjs` | 读取和原子写入桥接快照，并管理跨进程更新锁。 |
+| `hooks/status-state.cjs` | 应用 Antigravity 事件转移、维护会话状态并生成桥接协议投影。 |
+
 ## 桥接文件路径与环境变量
 
 - 默认写入 `<DSH_HOME>/dsh-pet/antigravity-work-status-bridge.json`（`DSH_HOME` 缺省为 `~/.dsh`）。

@@ -5,7 +5,7 @@
  * @module dsh-pet/src/client/settings/config/pack-writes
  */
 import type { Pet } from '../../../shared/types.ts';
-import type { ConfigEntry } from './read.ts';
+import type { ConfigEntry } from './entries.ts';
 
 /** 一次要写回的种类层。 */
 export interface PackWrite {

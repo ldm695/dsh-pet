@@ -8,6 +8,95 @@
 'use strict';
 
 Object.assign(PetSprite.prototype, {
+  /** 绑定指针、窗口与碰撞广播；一次性 AbortController 在 dispose 里统一取消。 */
+  bindEvents() {
+    // 事件（与浏览器同一套：pointerdown/move、click、window pointerup/cancel）
+    const ac = new AbortController();
+    this.ac = ac;
+    if (!CONFIG.stageMode) {
+      // 级联菜单新增面板、聊天输入增长都可能在鼠标停住时发生，不能只等下一次 mousemove。
+      this.inputRegionResize = new ResizeObserver(() => this.syncInputRegions());
+      this.inputRegionElements = new Set();
+      this.inputRegionMutation = new MutationObserver(() => this.syncInputRegions());
+      this.inputRegionMutation.observe(document.body, { childList: true, subtree: true });
+    }
+    this.hit.addEventListener('pointerdown', (e) => this.onPointerDown(e), { signal: ac.signal });
+    this.hit.addEventListener('pointermove', (e) => this.onPointerMove(e), { signal: ac.signal });
+    this.hit.addEventListener('click', (e) => this.onClick(e), { signal: ac.signal });
+    this.hit.addEventListener(
+      'contextmenu',
+      (e) => {
+        void this.onContextMenu(e).catch((error) => {
+          console.warn(
+            '[dsh-pet] context menu failed to open:',
+            error && error.message ? error.message : String(error),
+          );
+        });
+      },
+      { signal: ac.signal },
+    );
+    window.addEventListener('pointerup', (e) => this.onPointerUp(e), { signal: ac.signal });
+    window.addEventListener('pointercancel', (e) => this.onPointerUp(e), { signal: ac.signal });
+    this.hit.addEventListener('lostpointercapture', (e) => this.onPointerUp(e), { signal: ac.signal });
+    // 拖一张图到宠物身上：直接开对话并挂成待发送图（浏览器端同一套判据）
+    this.hit.addEventListener('dragover', (e) => this.onDragOverImage(e), { signal: ac.signal });
+    this.hit.addEventListener('drop', (e) => this.onDropImage(e), { signal: ac.signal });
+    // 悬停时按键：L 开对话、按住 M 说话、D 开关待办、S 截图、Z 切换睡/醒。
+    // 窗口未被聚焦时收不到按键（透明窗用 showInactive 显示，不抢焦点）
+    window.addEventListener('keydown', (e) => this.onHotkey(e), { signal: ac.signal });
+    // 悬停时粘贴：剪贴板里有图就直接开对话（或塞进已经开着的对话）
+    window.addEventListener('paste', (e) => this.onPasteImage(e), { signal: ac.signal });
+    // 按住说话靠 keyup 收尾：这条必须在按住期间一直有效，与 keydown 同一生命周期
+    window.addEventListener('keyup', (e) => this.onHotkeyUp(e), { signal: ac.signal });
+    // 文本输入拿到焦点时补一次系统键盘焦点：X11/KWin 不会因为 DOM 聚焦就把键盘焦点给窗口，
+    // 不补的话光标在闪、按键却落到上一个窗口。判据复用 shared 的 isTypingTarget，
+    // 对话弹窗与待办面板都是窗口内 DOM，一处委托全覆盖。
+    document.addEventListener(
+      'focusin',
+      (e) => {
+        if (S.isTypingTarget(e.target) && window.petBridge && window.petBridge.requestKeyboardFocus) {
+          window.petBridge.requestKeyboardFocus();
+        }
+      },
+      { signal: ac.signal },
+    );
+    if (!CONFIG.stageMode) {
+      // 点击穿透：窗口默认整窗穿透，光标进出身体命中区时翻转可交互；穿透期间 mousemove 由主进程
+      // 转发进来（forward:true），mouseleave 保证光标离开窗口立即恢复穿透。
+      window.addEventListener('mousemove', (e) => this.onMouseMove(e), { signal: ac.signal });
+      window.addEventListener(
+        'blur',
+        () => {
+          // 切到其它应用后旧菜单不该继续占着透明窗口；丢失松手时也释放拖拽。
+          this.closeMenu();
+          // 切走时松手收不到 keyup：不在这里收尾，录音会一直开到 24 秒上限
+          this.hearHold.release();
+          if (this.dragState.active) this.onPointerUp();
+          if (!this.chatOpen && !this.todoOpen) this.setInteractive(false);
+        },
+        { signal: ac.signal },
+      );
+      window.addEventListener(
+        'mouseleave',
+        () => {
+          // 光标离开窗口：菜单若开着立刻收起（窗口内 DOM，离开即不可达），再恢复穿透。
+          // 拖拽中与对话弹窗开着都不恢复：前者会绕过 busy 并丢失 pointerup，后者要留光标回来点输入框。
+          this.closeMenu();
+          if (!this.chatOpen && !this.todoOpen && !this.dragState.active) this.setInteractive(false);
+        },
+        { signal: ac.signal },
+      );
+
+      // 主进程兜底：宠物自己走开、或窗口被别的窗口接走时页面收不到 mousemove，提示会一直亮着；
+      // 主进程按光标轮询判定「刚离开身体」后通知这里收起（setTip 幂等，与 mousemove 判定不冲突）。
+      if (window.petBridge && typeof window.petBridge.onPointerLeft === 'function') {
+        window.petBridge.onPointerLeft(() => this.setTip(false));
+      }
+    }
+
+    this.subscribeCollision();
+  },
+
   onPointerDown(e) {
     // 只认左键：右键进入拖拽判定会与右键菜单打架
     if (e.button !== 0) return;

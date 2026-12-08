@@ -2,7 +2,7 @@
  * 轮询状态（host 半侧）：`GET /state` 的唯一数据源，全局段 + 每宠物叶子 + 长轮询等待者都在这里。
  *
  * 不负责渲染侧比对：拉取、拍平、按 counter 决定是否渲染在 src/shared/state.ts。
- * 不 import src/shared（DSH 单文件加载约束），状态形状因此与共享层各写一份。
+ * 共享叶子类型只做 type-only 引用，不引入 shared 运行时代码。
  * 依赖无；进程内内存态，宿主重启即空。
  * 始终成立：每次写入都必须推进 counter，且只能经 writeSection / writePet 写。
  * 契约见 API.md 的「state 详解」与 openapi.yaml。
@@ -10,25 +10,22 @@
  * @module dsh-pet/src/host/state
  */
 
-/** 一个叶子：计数器 + 载荷（data 为 null 表示还没有数据）。 */
-export interface StateLeaf {
-  counter: number;
-  data: unknown;
-}
+import type { PetLeafName as SharedPetLeafName, SectionLeafName, StateLeaf } from '../shared/state-types.ts';
+export type { StateLeaf } from '../shared/state-types.ts';
 
 /** 全局段（所有端共享一份）。
  *  `config` 是纯信号叶子：data 恒为 {}，消费端只看 counter 变了就去重拉 GET /config——配置本体太大，
  *  不能塞进每秒一次的 /state。当前只有 POST /pet-display 写它：桌面端右键改显示位置时，浏览器
  *  页面不是发起方，只能靠这个信号知道配置被别处改过；保存 / 同步配置的调用方自己拿到了成品聚合，
  *  所以不写。 */
-export type SectionName = 'balance' | 'workStatus' | 'notify' | 'config' | 'menu' | 'focusSession' | 'env' | 'grouping';
+export type SectionName = SectionLeafName;
 
 /** 每宠物段（say = 要说的话；anim = 要播的动画名；position = 要挪到的位置；throw = 要给的初速度；
  *  lock = 占用锁状态；sleep = 睡觉状态）。
  *  say / anim / position / throw 是 host → 前端的指令：前端读到即执行，不往它们写任何东西。
  *  `lock` / `sleep` 是状态不是指令：前端读它决定要不要冻结或播睡姿，并按叶子里的值自己收尾——
  *  宿主侧没有定时器（见 ./lock、./sleep）。 */
-export type PetLeafName = 'say' | 'anim' | 'position' | 'throw' | 'lock' | 'sleep';
+export type PetLeafName = SharedPetLeafName;
 
 /** S 的完整形态（GET /state 的响应体）。
  *  `counter` 是整份 S 的版本号 = 最后一次写入的编号，顶层而非叶子：调用方拿它当 `?since=` 回传。 */

@@ -20,6 +20,16 @@ export interface PetVisibilityPatch {
   webVisible?: unknown;
 }
 
+/** 该显示档是否包含桌面端。 */
+export function isDesktopVisible(display: unknown): display is Extract<PetDisplay, 'desktop' | 'both'> {
+  return display === 'desktop' || display === 'both';
+}
+
+/** 该显示档是否包含网页端。 */
+export function isWebVisible(display: unknown): display is Extract<PetDisplay, 'web' | 'both'> {
+  return display === 'web' || display === 'both';
+}
+
 /** 两个布尔位 → 兼容显示枚举。 */
 export function displayFromVisibility(desktopVisible: boolean, webVisible: boolean): PetDisplay {
   if (desktopVisible) return webVisible ? 'both' : 'desktop';

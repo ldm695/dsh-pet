@@ -8,37 +8,21 @@
 import { sendChat, type ChatAttachment } from '../../shared/chat/send.ts';
 import { flattenConfigPets } from '../../shared/config.ts';
 import { ROUTE_PATH } from '../../shared/constants.ts';
+import { isFiniteNonNegativeNumber } from '../../shared/numeric-validation.ts';
+import { resolvePersonaText } from '../../shared/persona-text.ts';
 import { postAction } from '../../shared/state.ts';
 import type { Pet } from '../../shared/types.ts';
+import type { ChatImageRef, ChatMessageView } from './history-model.ts';
 
-/** 消息里带的图片引用（与宿主 `PetImageRef` 同形，只取显示用到的字段）。 */
-export interface ChatImageRef {
-  readonly attachmentId: string;
-  readonly mediaType: string;
-  readonly bytes: number;
-  readonly width: number;
-  readonly height: number;
-}
-
-/** 历史里的一条消息（窗口只显示这几项）。 */
-export interface ChatMessageView {
-  readonly role: 'user' | 'assistant';
-  readonly text: string;
-  readonly ts: number;
-  /** 该轮用户上传的图（`/attachment` 取回）；缺省 = 纯文字。 */
-  readonly image?: ChatImageRef;
-  /** 该轮 AI 配的表情包名（`/pic/memes` 取回）；缺省 = 没配图。 */
-  readonly meme?: string;
-  /** 该轮 AI 表演的动作名（重播按钮的入参）；缺省 = 没演动作。 */
-  readonly action?: string;
-}
-
-/** 一轮对话：一问一答共享同一个 ts，缺一侧（例如删过）也只占一轮。 */
-export interface ChatRound {
-  readonly ts: number;
-  readonly user?: ChatMessageView;
-  readonly assistant?: ChatMessageView;
-}
+export {
+  groupRounds,
+  memoryBoundaryIndex,
+  MEMORY_LINE_ATTR,
+  roundsToRevealMemory,
+  type ChatImageRef,
+  type ChatMessageView,
+  type ChatRound,
+} from './history-model.ts';
 
 /** 删除回执。 */
 export type DeleteResult = { ok: true; removed: number } | { ok: false; message: string };
@@ -86,28 +70,6 @@ export function toChatMessages(body: unknown): ChatMessageView[] {
     });
   }
   return out;
-}
-
-/**
- * 按轮分组：同一 `ts` 的问与答合成一轮——显示按轮、删除也按轮。
- *
- * `ts` 为 0（历史里没有时间戳）时每条各自成轮：否则所有无时间戳的消息会被并进一轮。
- *
- * @param messages - 按时间正序的消息。
- * @returns 按出现顺序排列的轮。
- */
-export function groupRounds(messages: readonly ChatMessageView[]): ChatRound[] {
-  const rounds: ChatRound[] = [];
-  for (const message of messages) {
-    const last = rounds[rounds.length - 1];
-    if (last !== undefined && last.ts === message.ts && message.ts !== 0) {
-      rounds[rounds.length - 1] =
-        message.role === 'user' ? { ...last, user: message } : { ...last, assistant: message };
-      continue;
-    }
-    rounds.push(message.role === 'user' ? { ts: message.ts, user: message } : { ts: message.ts, assistant: message });
-  }
-  return rounds;
 }
 
 /** 插件 logo 地址与按宠物的头像地址：拼装规则在 shared/avatar.ts，面板只做再导出。 */
@@ -165,8 +127,7 @@ export interface ChatConfig {
  * @returns 实例级原文（保留排版，不 trim）或条目那份；两处都没有时是空串。
  */
 export function personaText(own: unknown, entry: unknown): string {
-  if (typeof own === 'string' && own.trim() !== '') return own;
-  return typeof entry === 'string' ? entry : '';
+  return resolvePersonaText(own, entry);
 }
 
 /**
@@ -188,7 +149,7 @@ export async function fetchChatConfig(): Promise<ChatConfig> {
   const roundsByEntry: Record<string, number> = {};
   for (const [entry, conf] of Object.entries(merged)) {
     const rounds = Number(conf?.chatMemoryRounds);
-    if (Number.isFinite(rounds) && rounds >= 0) roundsByEntry[entry] = Math.floor(rounds);
+    if (isFiniteNonNegativeNumber(rounds)) roundsByEntry[entry] = Math.floor(rounds);
   }
   const pets = flattenConfigPets(merged);
   const personaByPet: Record<string, string> = {};
@@ -197,34 +158,6 @@ export async function fetchChatConfig(): Promise<ChatConfig> {
     personaByPet[pet.id] = personaText(pet.whisperPrompt, entry);
   }
   return { pets, roundsByEntry, personaByPet };
-}
-
-/**
- * 记忆边界：最后 `memoryRounds` 轮才算桌宠记得的内容，线要画在它们之前。
- *
- * @param totalRounds - 当前展示的轮数。
- * @param memoryRounds - 该条目配置的保留轮数；`undefined` 表示配置里没有这个值。
- * @returns 分界下标（线插在该下标之前）；全部都在记忆里、或没有记忆时返回 `null`（不画线）。
- */
-export function memoryBoundaryIndex(totalRounds: number, memoryRounds: number | undefined): number | null {
-  if (memoryRounds === undefined || memoryRounds <= 0) return null;
-  const cut = totalRounds - memoryRounds;
-  return cut > 0 ? cut : null;
-}
-
-/** 分界线节点的定位标记：工具栏的「记忆线」按它找元素，不依赖 class 名。 */
-export const MEMORY_LINE_ATTR = 'data-pet-chat-memory';
-
-/**
- * 让记忆分界线进入可视窗口所需的最少展示轮数。
- *
- * 线插在倒数第 `memoryRounds` 轮之前，窗口里至少要有它上面那一轮，线才画得出来。
- *
- * @param memoryRounds - 该条目保留的轮数。
- * @returns 需要的展示轮数；`memoryRounds` 非法（`<= 0`）时返回 0（没有线，无需放轮）。
- */
-export function roundsToRevealMemory(memoryRounds: number): number {
-  return memoryRounds > 0 ? memoryRounds + 1 : 0;
 }
 
 /** 一次取满接口允许的轮数（宿主上限 200）：面板在本地按需展示，不做分页取数。 */

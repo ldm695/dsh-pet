@@ -7,6 +7,7 @@
  */
 import type { ModelDiscoveryInput, ModelDiscoveryResult } from './ai-provider/types.ts';
 import { z } from 'zod';
+import { isSafeAiEndpoint } from './ai-endpoint.ts';
 
 /** 设置服务的对外形状，不绑定具体模型后端。 */
 export interface StandaloneSettingsService {
@@ -35,15 +36,7 @@ export interface StandaloneSettingsService {
 const endpoint = z
   .string()
   .max(2048)
-  .refine((value) => {
-    if (value === '') return true;
-    try {
-      const url = new URL(value);
-      return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password && !url.search && !url.hash;
-    } catch {
-      return false;
-    }
-  }, '接口地址必须是 HTTP(S) 地址，且不能含账号、查询参数或片段');
+  .refine(isSafeAiEndpoint, '接口地址必须是 HTTP(S) 地址，且不能含账号、查询参数或片段');
 /** 设置补丁的契约：未知字段一律拒绝。 */
 const settingsSchema = z
   .object({

@@ -7,6 +7,7 @@
  * @module dsh-pet/src/host/ip-city
  */
 import { fetchJson } from './fetch-json.ts';
+import { recordOf, textOf } from './response-fields.ts';
 
 /** 一次定位可注入的依赖（测试用）。 */
 export interface LocateCityDeps {
@@ -104,16 +105,4 @@ async function askIpWho(deps: LocateCityDeps): Promise<CityLocation | null> {
   } catch {
     return null;
   }
-}
-
-/** 取普通对象；数组、null 与其它类型返回 undefined。 */
-function recordOf(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-/** 取非空字符串；其它类型或空串返回 undefined。 */
-function textOf(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim() !== '' ? value : undefined;
 }

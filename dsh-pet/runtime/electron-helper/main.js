@@ -33,7 +33,7 @@ const { shouldReassertTopmost, topmostLevel } = require('./topmost-watchdog.js')
 // 任务栏看门狗：Windows 上 skipTaskbar 只是一次性 DeleteTab，shell 重建任务栏后按钮复现（见 taskbar-watchdog.js）
 const { taskbarWatchdogEnabledFromEnv } = require('./taskbar-watchdog.js');
 // 宿主存活判定：宿主退出 → 管道断开 → 自己退，绝不弹框、绝不留僵尸
-const { HOST_POLL_MS, hostIsGone, isBrokenPipeError, parseHostPid } = require('./host-liveness.js');
+const { registerHostLiveness } = require('./host-liveness.js');
 // 全局 DPI 线性化的纯判定与换算（平台例外见该文件头）
 // 托盘的平台差异（模板图 / 左键是否自动弹菜单 / Dock）：规则住在模块里，main.js 只接线
 const { trayPlatform } = require('./tray-platform.js');
@@ -49,17 +49,22 @@ const { createStageWindows } = require('./main/stage-windows.js');
 const { createDisplayPriority } = require('./main/display-priority.js');
 const { registerIpc } = require('./main/ipc.js');
 const { createDisplaySync } = require('./main/displays.js');
-const { createTopologyGuard, createConfineAutoDisabler } = require('./main/display-topology-guard.js');
+const { createTopologyGuard } = require('./main/display-topology-guard.js');
+const { createConfineAutoDisabler } = require('./main/confine-auto-disabler.js');
 const { dshHomeDir, resolveUserDataDir } = require('./main/user-data.js');
 const { MoveTargets } = require('./shared-core.js');
 const { registerMoveCoordinator } = require('./main/move-coordinator.js');
 const { createWorkStatusAssignments } = require('./main/work-status.js');
-const { registerDshNotificationIpc } = require('./main/notifications.js');
+const {
+  createControlHandoffNotifier,
+  registerDshNotificationIpc,
+} = require('./main/notifications.js');
 const { createStatePoller } = require('./main/state-poller.js');
 const {
   DEFAULT_CONFIG_URL,
   desktopPetSpecsFromConfig,
   displayPriorityFromConfig,
+  desktopGroupingConfigFromConfig,
 } = require('./main/desktop-config.js');
 const { createAutoStartController } = require('./main/auto-start.js');
 
@@ -96,27 +101,12 @@ if (APP_MODE) {
 const DPI_PROBE = process.env.DSH_PET_DPI_PROBE === '1';
 /** 探测进程的输出标记（父进程按它抓值） */
 const DPI_MARK = 'dsh-pet-primary-scale:';
-// 宿主存活：宿主退出后 stdout/stderr 的读端一起消失，helper 下一次写（每秒至少一条 /state 轮询）
-// 拿到 EPIPE；未处理的流错误会成为未捕获异常，而 Electron 的默认处理器只弹框、不退出——桌宠就此
-// 卡死、进程赖着不走。两条路缺一不可：① 管道守卫，任何一次写失败都不许变成异常，断开即退（只在
-// 上层真的写时触发）；② 宿主探测，每 HOST_POLL_MS 用 kill(pid, 0) 问一次，ESRCH 即退（渲染端
-// 崩了或根本没起来时一次写都不会发生，只有它能收敛）。两条路都只经 exitForDeadHost()，且只退一次。
-let hostGone = false;
-/** 宿主没了 → 立刻退出。这里不能再打日志：管道已断，写只会再踩同一个错误。 */
-function exitForDeadHost() {
-  if (hostGone) return;
-  hostGone = true;
-  app.exit(0); // 宿主消失是"环境要求我退"，不是自身崩溃，退出码 0
-}
-
-// ① 管道守卫必须赶在任何一次写之前装上（probePrimaryScale 失败就会往 stderr 写）
-for (const stream of [process.stdout, process.stderr]) {
-  stream.on('error', (error) => {
-    if (isBrokenPipeError(error)) exitForDeadHost();
-    // 其余流错误同样吞掉：Electron 的默认处理是弹模态框，不值得拿桌宠去换一个框
-  });
-}
-
+// 管道守卫必须先于后续探测日志安装；轮询与管道故障由同一生命周期控制器收敛。
+const hostLiveness = registerHostLiveness({
+  app,
+  hostPid: process.env.DSH_PET_HOST_PID,
+  dpiProbe: process.env.DSH_PET_DPI_PROBE === '1',
+});
 // 受限令牌下原 userData 可能不可写：Chromium 的 profile 初始化会卡住，whenReady 永不 resolve，
 // 宿主只看到约 6 秒后的一次 0xC0000005，没有任何可读错误。探测放在管道守卫之后，
 // 保证这里的日志写入不会踩上宿主已死时的 EPIPE。
@@ -137,13 +127,6 @@ if (userDataDecision.fallback) {
 
 // ② 宿主探测：DSH_PET_HOST_PID 由宿主 spawn 时注入；未注入或非法 → 0 → 不探测（不误退）。
 // DPI 探测实例是一次性短命进程（父进程是 helper 而不是宿主），不参与这套机制。
-const HOST_PID = parseHostPid(process.env.DSH_PET_HOST_PID);
-if (!DPI_PROBE && HOST_PID > 0) {
-  setInterval(() => {
-    if (hostIsGone(HOST_PID)) exitForDeadHost();
-  }, HOST_POLL_MS).unref?.();
-}
-
 /** 每屏一窗舞台模式仅在 DSH_PET_STAGE_MODE=per-display 时启用；缺省沿用每只宠物独立窗口。 */
 const STAGE_MODE = process.env.DSH_PET_STAGE_MODE === 'per-display';
 
@@ -223,39 +206,18 @@ const PET_ROUTE = '/dsh-pet-7340';
 const ORIGIN = new URL(process.env.DSH_PET_CONFIG_URL || DEFAULT_CONFIG_URL).origin;
 const TRAY_PLATFORM = trayPlatform(process.platform);
 let restartAppForConfigChange = () => app.quit();
-// Standalone 持有中枢时退出会连同 Helper 一起结束，由仍存活的宿主把这次接管来源传给新 Helper。
+// Helper 随宿主结束时，由仍存活的控制端把上一个控制来源传给新 Helper。
 let previousControlAuthority =
-  process.env.DSH_PET_CONTROL_HANDOFF_FROM === 'standalone' ? { surface: 'standalone' } : null;
-
-/** 控制权在不同来源之间切换时显示系统通知。 */
-function notifyControlHandoff(previous, next) {
-  const surfaceLabels = {
-    web: 'DeepSeek Harness 网页版插件',
-    desktop: 'DeepSeek Harness 桌面版插件',
-    standalone: '桌宠独立程序',
-  };
-  const surfaceLabel = surfaceLabels[next?.surface];
-  if (!surfaceLabels[previous?.surface] || !surfaceLabel || previous.surface === next.surface) return;
-  if (!Notification?.isSupported?.()) {
-    console.warn('[dsh-pet-desktop-helper] control handoff notification is not supported by this runtime');
-    return;
-  }
-  try {
-    new Notification({
-      title: '桌宠控制端已切换',
-      body: `桌面上的桌宠现在由「${surfaceLabel}」控制。`,
-      ...(next.trayIconPath ? { icon: next.trayIconPath } : {}),
-    }).show();
-  } catch (error) {
-    console.warn('[dsh-pet-desktop-helper] control handoff notification failed:', String(error?.message || error));
-  }
-}
+  ['web', 'desktop', 'standalone'].includes(process.env.DSH_PET_CONTROL_HANDOFF_FROM)
+    ? { surface: process.env.DSH_PET_CONTROL_HANDOFF_FROM }
+    : null;
+const controlHandoffNotifier = createControlHandoffNotifier(Notification);
 
 /** 单一桌宠运行实例：宿主请求经本机 IPC 转发到当前最高优先级控制端。 */
 const controlHub = createControlHub({
   home: dshHomeDir(),
   onAuthorityChange: (authority) => {
-    notifyControlHandoff(previousControlAuthority, authority);
+    controlHandoffNotifier.notify(previousControlAuthority, authority);
     previousControlAuthority = authority;
     if (tray) void tray.refresh();
     if (traySettings) traySettings.setAuthority(controlHub.getAuthority());
@@ -285,6 +247,11 @@ const controlHub = createControlHub({
     if (name === 'refresh-grouping-center') {
       return traySettings?.refreshGroupingCenter
         ? traySettings.refreshGroupingCenter(payload)
+        : { ok: false, reason: 'runtime-unavailable' };
+    }
+    if (name === 'gather-grouping-pets') {
+      return traySettings?.gatherGroupingPets
+        ? traySettings.gatherGroupingPets(payload)
         : { ok: false, reason: 'runtime-unavailable' };
     }
     if (name === 'rebuild' || name === 'rebuild-config') {
@@ -339,6 +306,7 @@ const displayPriority = createDisplayPriority({
 });
 let settingsFromTray = () => {};
 let traySettings = null;
+let activeGroupingConfig = { pets: [], groupingEnabled: false, confineToScreen: false };
 const trayHost = createTrayHostClient({
   electronPath: process.execPath,
   helperDir: __dirname,
@@ -380,6 +348,8 @@ async function runApplyDesktopConfig({ reloadUnchanged = true } = {}) {
   const merged = JSON.parse(response.body || '{}');
   if (merged?.ok === false) throw new Error('保存后的配置暂不可读取');
   const pets = desktopPetSpecsFromConfig(merged);
+  const wasCombined = activeGroupingConfig.groupingEnabled === true && activeGroupingConfig.confineToScreen === true;
+  activeGroupingConfig = desktopGroupingConfigFromConfig(merged, pets);
   const priority = displayPriorityFromConfig(merged);
   const nextStageMode = merged?.main?.desktopWindowMode === 'per-display';
   const nextHwAccel = merged?.main?.desktopHardwareAcceleration === true;
@@ -390,6 +360,15 @@ async function runApplyDesktopConfig({ reloadUnchanged = true } = {}) {
   displayPriority.setPriority(priority);
   if (reloadUnchanged) await petWindows.flushPoses();
   const applied = petWindows.reconcile(pets, { reloadUnchanged });
+  await petWindows.waitForRendererReady?.();
+  if (!wasCombined && activeGroupingConfig.groupingEnabled === true && activeGroupingConfig.confineToScreen === true) {
+    const center = await traySettings?.ensureGroupingCenter?.({
+      intervalSec: activeGroupingConfig.centerIntervalSec,
+      confineToScreen: true,
+      groupingEnabled: true,
+    });
+    if (center?.ok && center.unchanged) traySettings?.migrateSleepingPets?.();
+  }
   await tray.refresh();
   return { ok: true, pets: pets.length, needsRestart, ...applied };
 }
@@ -565,6 +544,8 @@ app.whenReady().then(async () => {
     persistGroupingCenter: (payload) =>
       bridge.hostRequest('POST', PET_ROUTE + '/grouping-center', JSON.stringify(payload)),
     getGroupingCenter: () => bridge.hostRequest('GET', PET_ROUTE + '/grouping-center'),
+    getDesktopPets: () => activeGroupingConfig,
+    getMoveTargets: () => moveCoordinator?.snapshot?.() ?? [],
     applySavedConfig: applySavedDesktopConfig,
     restartApp,
     autoStart,
@@ -582,8 +563,19 @@ app.whenReady().then(async () => {
     topologyGuard,
     onTopologyChanged: () => {
       traySettings.handleTopologyChanged();
+      if (activeGroupingConfig.groupingEnabled && activeGroupingConfig.confineToScreen) {
+        return traySettings.refreshGroupingCenter({
+          intervalSec: activeGroupingConfig.centerIntervalSec,
+          confineToScreen: true,
+          groupingEnabled: true,
+        });
+      }
       return disableConfineToScreenSilently();
     },
+  });
+
+  void applyDesktopConfig({ reloadUnchanged: false }).catch((error) => {
+    console.error('[dsh-pet-desktop-helper] initial desktop config refresh failed:', String(error));
   });
 
   // 冒烟自检（默认关闭）：DSH_PET_SMOKE=1 时延时截图到 DSH_PET_SMOKE_OUT 后退出，
@@ -601,6 +593,8 @@ app.whenReady().then(async () => {
 // 退出时销毁托盘图标：不销毁会在 Windows 通知区留下「幽灵图标」（鼠标划过才消失）。
 // 宿主改 display 时是 SIGTERM/SIGKILL 硬杀，Windows 上拦不到，所以这条只覆盖优雅退出。
 app.on('before-quit', () => {
+  controlHandoffNotifier.dispose();
+  hostLiveness.dispose();
   statePoller?.stop();
   workStatusAssignments?.dispose();
   dshNotifications?.dispose();

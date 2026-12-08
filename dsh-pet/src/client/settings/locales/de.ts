@@ -126,10 +126,13 @@ export const de: Record<Key, string> = {
   sync: 'Standards wiederherstellen',
   confirmSync:
     'Standardeinstellungen wiederherstellen? Die mitgelieferte Standardkonfiguration überschreibt die Benutzerkonfiguration; Ihre aktuellen Anpassungen gehen verloren.',
-  confineDisablesGrouping: 'Beim Aktivieren wird die Haustiergruppierung deaktiviert.',
-  groupingDisablesConfine: 'Beim Aktivieren wird „Auf aktuellen Bildschirm begrenzen“ deaktiviert.',
-  enableConfine: 'Aktivieren',
-  enableGrouping: 'Aktivieren',
+  modeCombinationBody:
+    'Wenn „Auf aktuellem Bildschirm fixieren“ und „Gruppierung“ aktiviert sind, sammeln sich die Haustiere auf dem Bildschirm mit dem virtuellen Zentrum und bleiben dort. Schlafende Haustiere werden sofort bewegt. Fixierte Haustiere und solche mit nur horizontaler Bewegung behalten ihre Einschränkungen und nehmen nach deren Aufhebung teil.',
+  modeCombinationConfirm: 'Aktivieren',
+  modeCombinationImmediate: 'Jetzt sammeln',
+  groupingGathered: 'Die Haustiere sammeln sich.',
+  groupingGatherFailed: 'Sammeln fehlgeschlagen. Prüfen Sie, ob der Desktop-Helper läuft.',
+  groupingGatherNow: 'Jetzt sammeln',
   corruptTitle: 'Benutzerkonfiguration beschädigt – nicht gespeichert',
   corruptConfirm: 'Trotzdem speichern',
   corruptBody:

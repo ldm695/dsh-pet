@@ -6,21 +6,16 @@
  * @module dsh-pet/src/client/pet/card/cue-effects
  */
 import { balanceEventIndex, balancePercent } from '../../../shared/balance/index.ts';
-import { pickSlot, poolIncludes } from '../../../shared/pickers.ts';
-import {
-  decideWorkStatusAnimationAction,
-  formatWorkStatusText,
-  isTerminalWorkStatus,
-  WORK_STATUS_INDEX,
-} from '../../../shared/work-status.ts';
+import { pickSlot } from '../../../shared/pickers.ts';
 import { playSayVoice } from '../../../shared/voice.ts';
 import type { CardHub } from './hub.ts';
 import type { PetCardProps } from './props.ts';
+import { createWorkStatusCue } from './work-status-cue.ts';
 import type * as ReactNS from 'react';
 
 /** 注入的 react 能力。 */
 export interface CueEffectsRuntime {
-  /** 副作用；七个消费函数共用一个 effect。 */
+  /** 副作用；所有指令消费函数共用一个 effect。 */
   useEffect: (effect: ReactNS.EffectCallback, deps?: ReactNS.DependencyList) => void;
   /** 引用；守卫各自的已消费计数器。 */
   useRef: <T>(initial: T) => ReactNS.MutableRefObject<T>;
@@ -42,6 +37,7 @@ const log = (message: string): void => {
  */
 export function createCueEffects(rt: CueEffectsRuntime) {
   const { useEffect, useRef } = rt;
+  const useWorkStatusCue = createWorkStatusCue({ ...rt, log });
 
   return function useCueEffects(hub: CardHub, props: PetCardProps): void {
     const { balance, balanceManual, balanceNoticeTick, balanceTick } = props;
@@ -49,21 +45,11 @@ export function createCueEffects(rt: CueEffectsRuntime) {
     const { env, envTick } = props;
     const { animCue, animCueTick, posCue, posCueTick, say, sayTick, throwCue, throwCueTick } = props;
     const { workStatus, workStatusTick } = props;
+    const consumeWorkStatus = useWorkStatusCue(hub, workStatus, workStatusTick);
 
     const prevBalanceRef = useRef(0);
     const prevNoticeRef = useRef(0);
     const prevEnvRef = useRef(0);
-    const prevWorkRef = useRef(0);
-    // 调试日志：上一档位，null 表示空闲，undefined 表示启动后尚未触发。
-    const prevWorkStateRef = useRef<string | null | undefined>(undefined);
-    const lastWorkAnimAtRef = useRef(0);
-    const workDeferTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const clearWorkDeferTimer = (): void => {
-      if (workDeferTimerRef.current !== null) {
-        clearTimeout(workDeferTimerRef.current);
-        workDeferTimerRef.current = null;
-      }
-    };
     const prevSayRef = useRef(0);
     const prevAnimRef = useRef(0);
     const prevPosRef = useRef(0);
@@ -129,90 +115,6 @@ export function createCueEffects(rt: CueEffectsRuntime) {
       hub.bubbles.showEnv();
     };
 
-    /** 工作状态联动：按档位播动画并弹文本气泡；回空闲时收起气泡并改播完即停。 */
-    const consumeWorkStatus = (): void => {
-      const cfg = hub.cfg();
-      const card = hub.card;
-      if (workStatusTick === 0 || workStatusTick === prevWorkRef.current) return;
-      prevWorkRef.current = workStatusTick;
-      // 占用锁：工作状态是自动来源，锁生效时不响应；解冻时由冻结驱动重新对齐当前状态。
-      // 不挡宿主写入：sections.workStatus 是所有宠物共用一份，按宠物在渲染端忽略。
-      if (hub.ownAnim.isFrozen()) {
-        clearWorkDeferTimer();
-        return;
-      }
-      // 睡觉：同样不响应工作状态（不换动画、不弹文案）；醒来后由下一次状态变化重新对齐
-      if (hub.sleeping()) {
-        clearWorkDeferTimer();
-        return;
-      }
-      if (!workStatus || workStatus.state === null) {
-        clearWorkDeferTimer();
-        log('pet=' + cfg.id + ' ' + (prevWorkStateRef.current ?? 'null') + '->null    播完即停（回待机，收起气泡）');
-        prevWorkStateRef.current = null;
-        // 回空闲时把循环中的工作动画改成「播完即停」：否则 ended 永不触发，动画链拿不到
-        // 推进信号，宠物会一直卡在工作动画上。
-        if (poolIncludes(hub.anims().events?.workStatus ?? [], card.animRef.current)) hub.ownAnim.stopLoopingFront();
-        hub.bubbles.resetWork();
-        return;
-      }
-      const pool = hub.anims().events?.workStatus ?? [];
-      const idx = WORK_STATUS_INDEX[workStatus.state];
-      const slot = pool[idx];
-      const stateChanged = prevWorkStateRef.current !== workStatus.state;
-      prevWorkStateRef.current = workStatus.state;
-      // 气泡文本：success 支持 {{agent}} 替换来源名；其它档位任务详情优先，否则从 workStatusTexts[档位] 随机抽一句。
-      const textGroup = Array.isArray(cfg.workStatusTexts) ? cfg.workStatusTexts[idx] : undefined;
-      const configuredText =
-        Array.isArray(textGroup) && textGroup.length > 0
-          ? textGroup[Math.floor(Math.random() * textGroup.length)]
-          : undefined;
-      // 文本总是更新，任务详情可能在同一状态下变化。
-      hub.bubbles.updateWorkText(formatWorkStatusText(workStatus.state, configuredText, workStatus));
-      const terminal = isTerminalWorkStatus(workStatus.state);
-      // 只在状态变化时点亮或收起气泡：同状态后续 tick 不重新点亮已自动收起的终态气泡。
-      if (stateChanged) hub.bubbles.lightWork(terminal);
-      // 缺少该档位动画时保留气泡与当前移动。
-      if (slot === undefined) {
-        clearWorkDeferTimer();
-        // 缺少新档位素材时，让上一段工作动画播完后回到随机链，避免旧动画继续循环。
-        if (poolIncludes(pool, card.animRef.current)) hub.ownAnim.stopLoopingFront();
-        return;
-      }
-      hub.stopMotion();
-      const decision = decideWorkStatusAnimationAction({
-        nextState: workStatus.state,
-        slot,
-        workPool: pool,
-        currentAnim: card.animRef.current,
-        lastSwitchAt: lastWorkAnimAtRef.current,
-        now: Date.now(),
-      });
-      const rotating = !terminal && Array.isArray(slot) && slot.length > 1;
-      if (decision.kind === 'keep') {
-        clearWorkDeferTimer();
-        card.actions.setOnce(terminal || rotating);
-        return;
-      }
-      if (decision.kind === 'defer') {
-        clearWorkDeferTimer();
-        workDeferTimerRef.current = setTimeout(() => {
-          workDeferTimerRef.current = null;
-          if (hub.isDragging() || hub.ownAnim.isFrozen() || hub.sleeping()) return;
-          lastWorkAnimAtRef.current = Date.now();
-          hub.resumeWorkStatus(true);
-        }, decision.waitMs);
-        return;
-      }
-      clearWorkDeferTimer();
-      const name = pickSlot(slot, card.animRef.current); // 档内随机抽 1，并避开当前正播动画。
-      log('pet=' + cfg.id + ' ' + (prevWorkStateRef.current ?? 'null') + '->' + workStatus.state + '    ' + name);
-      lastWorkAnimAtRef.current = Date.now();
-      // 循环语义：终态播一遍；非终态单候选无限循环，多候选播一遍后由播完判定轮换。
-      card.actions.setOnce(terminal || rotating);
-      card.actions.setAnim(name);
-    };
-
     /** 说话（碎碎念、命令气泡、对话回复、清空）：序号变化即执行清空或弹气泡。 */
     const consumeSay = (): void => {
       if (!say || say.seq === prevSayRef.current) return;
@@ -268,10 +170,7 @@ export function createCueEffects(rt: CueEffectsRuntime) {
       hub.applyThrow(throwCue.angle, throwCue.power);
     };
 
-    // 卸载时清理未执行的工作动画防抖定时器，避免残余句柄回调。
-    useEffect(() => clearWorkDeferTimer, []);
-
-    // 七条指令共用一个 effect：每条自带已消费守卫，只有变化的那条真正动手。
+    // 八条指令共用一个 effect：每条自带已消费守卫，只有变化的那条真正动手。
     // 分开写七个 effect 时每个渲染期闭包都要重新订阅，守卫与依赖说明也重复七遍。
     useEffect(() => {
       consumeBalance();

@@ -8,7 +8,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createSleepMachine } from './sleep-machine.ts';
-import type { CardHub } from './hub.ts';
+import type { SleepMachineDependencies } from './sleep-machine.ts';
 import type { SleepState } from '../../../shared/state.ts';
 
 /** 睡着时的叶子：三段名由宿主挑定，状态机只负责按顺序播。 */
@@ -21,32 +21,31 @@ function harness() {
   const calls: string[] = [];
   let anim = '待机呼吸休闲';
   let once = true;
-  const hub = {
-    cfg: () => ({ id: 'pet-1' }),
-    card: {
-      actions: {
-        setAnim: (next: string) => {
-          anim = next;
-          calls.push('anim:' + next);
-        },
-        setOnce: (next: boolean) => {
-          once = next;
-          calls.push('once:' + next);
-        },
-        bumpSeq: () => calls.push('seq'),
-      },
+  let sleepingForRelocation = false;
+  const deps: SleepMachineDependencies = {
+    petId: () => 'pet-1',
+    play: (next, playOnce) => {
+      once = playOnce;
+      calls.push('once:' + playOnce);
+      anim = next;
+      calls.push('anim:' + next);
+      calls.push('seq');
     },
     stopMotion: () => calls.push('stopMotion'),
-    bubbles: { hideWork: () => calls.push('hideWork') },
-  } as unknown as CardHub;
-  return { hub, calls, anim: () => anim, once: () => once };
+    hideWorkBubble: () => calls.push('hideWork'),
+    setSleepingForRelocation: (sleeping) => {
+      sleepingForRelocation = sleeping;
+      calls.push('relocation:' + sleeping);
+    },
+  };
+  return { deps, calls, anim: () => anim, once: () => once, sleepingForRelocation: () => sleepingForRelocation };
 }
 
 /** 造状态机；handedBack 记录交回随机链的次数。 */
-function setup(hub: CardHub) {
+function setup(deps: SleepMachineDependencies) {
   let handedBack = 0;
   const sleep = createSleepMachine(
-    hub,
+    deps,
     () => {
       handedBack += 1;
     },
@@ -57,24 +56,26 @@ function setup(hub: CardHub) {
 
 describe('sleep-machine —— 进入与循环', () => {
   test('恢复稳定睡眠时直接进入 loop，不重播 start', () => {
-    const { hub, calls, anim, once } = harness();
-    const { sleep } = setup(hub);
+    const { deps, calls, anim, once, sleepingForRelocation } = harness();
+    const { sleep } = setup(deps);
     sleep.apply({ ...ASLEEP, restored: true });
-    assert.deepEqual(calls, ['stopMotion', 'hideWork', 'once:false', 'anim:睡觉-循环', 'seq']);
+    assert.deepEqual(calls, ['stopMotion', 'hideWork', 'relocation:true', 'once:false', 'anim:睡觉-循环', 'seq']);
     assert.equal(anim(), '睡觉-循环');
     assert.equal(once(), false);
     assert.equal(sleep.phase(), 'loop');
+    assert.equal(sleepingForRelocation(), true);
   });
 
   test('进入睡觉：停走位后先播 start（只播一次），播完切 loop（循环）', () => {
-    const { hub, calls, anim, once } = harness();
-    const { sleep } = setup(hub);
+    const { deps, calls, anim, once, sleepingForRelocation } = harness();
+    const { sleep } = setup(deps);
 
     sleep.apply(ASLEEP);
 
-    assert.deepEqual(calls, ['stopMotion', 'hideWork', 'once:true', 'anim:睡觉-开始', 'seq']);
+    assert.deepEqual(calls, ['stopMotion', 'hideWork', 'relocation:true', 'once:true', 'anim:睡觉-开始', 'seq']);
     assert.equal(sleep.sleeping(), true);
     assert.equal(sleep.phase(), 'start');
+    assert.equal(sleepingForRelocation(), true);
 
     assert.equal(sleep.consumeEnded(), true, 'start 播完归状态机处理，不回随机链');
     assert.equal(anim(), '睡觉-循环');
@@ -83,13 +84,12 @@ describe('sleep-machine —— 进入与循环', () => {
   });
 
   test('循环段被余额动画顶掉：ended 后重新点名 loop，而不是把余额动画续成死循环', () => {
-    const { hub, calls, anim, once } = harness();
-    const { sleep } = setup(hub);
+    const { deps, calls, anim, once } = harness();
+    const { sleep } = setup(deps);
     sleep.apply(ASLEEP);
     sleep.consumeEnded();
     // 顶替现场：余额事件直接换源（once=true），睡姿循环被顶掉，那段播完就会 ended。
-    hub.card.actions.setAnim('余额-钱袋如常');
-    hub.card.actions.setOnce(true);
+    deps.play('余额-钱袋如常', true);
     calls.length = 0;
 
     assert.equal(sleep.consumeEnded(), true, 'ended 归状态机处理，不回随机链');
@@ -101,8 +101,8 @@ describe('sleep-machine —— 进入与循环', () => {
 
 describe('sleep-machine —— 醒来', () => {
   test('醒来：播 end，播完交回随机链一次并回到醒着', () => {
-    const { hub, anim, once } = harness();
-    const { sleep, handedBack } = setup(hub);
+    const { deps, anim, once, sleepingForRelocation } = harness();
+    const { sleep, handedBack } = setup(deps);
     sleep.apply(ASLEEP);
     sleep.consumeEnded();
 
@@ -111,28 +111,31 @@ describe('sleep-machine —— 醒来', () => {
     assert.equal(anim(), '睡觉-起来');
     assert.equal(once(), true, '醒来过渡只播一次');
     assert.equal(sleep.phase(), 'end');
+    assert.equal(sleepingForRelocation(), true, '醒来动画结束前仍保持睡眠占位');
 
     assert.equal(sleep.consumeEnded(), true);
     assert.equal(handedBack(), 1, 'end 播完应该恰回随机链一次');
     assert.equal(sleep.sleeping(), false);
+    assert.equal(sleepingForRelocation(), false, '醒来动画结束后解除睡眠占位');
   });
 
   test('入睡过渡里被叫醒：不播 end，直接作废这次入睡', () => {
-    const { hub, anim } = harness();
-    const { sleep, handedBack } = setup(hub);
+    const { deps, anim, sleepingForRelocation } = harness();
+    const { sleep, handedBack } = setup(deps);
     sleep.apply(ASLEEP);
 
     sleep.apply(AWAKE);
 
     assert.equal(anim(), '睡觉-开始', '没真的睡着过就不该播起来');
     assert.equal(sleep.sleeping(), false);
+    assert.equal(sleepingForRelocation(), false, '入睡被打断时应解除睡眠占位');
     assert.equal(sleep.consumeEnded(), false, '不在睡时 ended 交回调用方按常规处理');
     assert.equal(handedBack(), 0);
   });
 
   test('重复写同一份睡着叶子：不从头再播', () => {
-    const { hub, calls } = harness();
-    const { sleep } = setup(hub);
+    const { deps, calls } = harness();
+    const { sleep } = setup(deps);
     sleep.apply(ASLEEP);
     calls.length = 0;
 

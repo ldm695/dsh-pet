@@ -3,18 +3,21 @@
  *
  * 负责把「必然不可能」提前变成显式失败（pet-not-displayed + 实际 display），纯逻辑、可离线单测。
  * 不负责按面分发内容：指令照旧写进同一个叶子、两端内容照旧完全一致；要两端播不同内容用两只宠物表达。
- * 依赖无；只有宿主用得到，所以不与 src/shared 各写一份。
+ * 显示四态的规范映射复用 shared/pet-display；请求面上的 any 语义仍由本模块维护。
  * 始终成立：surface 必填（any 是「不关心哪一端」的明说方式，不是省略）；`web`/`desktop`/`both`
  * 仍拒绝 `display: none`，只有 `any` 放行——对话窗口这类不看渲染结果的消费方用 `any`。
  *
  * @module dsh-pet/src/host/surface
  */
+import { isDesktopVisible, isWebVisible, visibilityFromDisplay } from '../shared/pet-display.ts';
+import type { VoiceTarget } from '../shared/state.ts';
+export type { VoiceTarget } from '../shared/state.ts';
 
 /** 调用方期望的显示端（`?surface=` 的四个取值）。 */
-export type Surface = 'web' | 'desktop' | 'both' | 'any';
+export const SURFACES = ['web', 'desktop', 'both', 'any'] as const;
 
-/** 合法取值，校验与文案共用一份。 */
-export const SURFACES: readonly Surface[] = ['web', 'desktop', 'both', 'any'];
+/** 调用方期望的显示端；联合类型由运行时白名单推导。 */
+export type Surface = (typeof SURFACES)[number];
 
 /** 缺省 / 非法时的提示文案。 */
 export const SURFACE_TEXT = 'surface 必填：web / desktop / both / any';
@@ -33,18 +36,15 @@ export function normalizeSurface(v: unknown): Surface | null {
 export function displayCovers(want: Surface, display: string): boolean {
   switch (want) {
     case 'any':
-      return display === 'web' || display === 'desktop' || display === 'both' || display === 'none';
+      return visibilityFromDisplay(display) !== undefined;
     case 'web':
-      return display === 'web' || display === 'both';
+      return isWebVisible(display);
     case 'desktop':
-      return display === 'desktop' || display === 'both';
+      return isDesktopVisible(display);
     case 'both':
       return display === 'both';
   }
 }
-
-/** 一次说话该由哪一端念；与 src/shared/state 的同名联合体是两份（宿主不 import src/shared），改动时两边一起改。 */
-export type VoiceTarget = 'web' | 'desktop';
 
 /**
  * 该宠物的 display 是否在任一端可见；`none` = 完全不显示。

@@ -80,22 +80,15 @@ describe('SettingsDialog —— 确认弹窗', () => {
     assert.equal(all[1].props.children, 'sync');
   });
 
-  test('开启锁屏：说明会关闭聚集，确认按钮为主色', () => {
-    const { tree } = render({ kind: 'confineDisablesGrouping' });
-    assert.ok(texts(tree).includes('confineDisablesGrouping'));
+  test('组合开启：提供取消、立即聚集与确认三个操作', () => {
+    const { tree } = render({ kind: 'modeCombination', target: 'confineToScreen' });
+    assert.ok(texts(tree).includes('modeCombinationBody'));
     const all = buttons(tree);
-    assert.equal(all.length, 2);
-    assert.equal(all[1].props.className, 'dsh-pet-cfg__btn is-primary');
-    assert.equal(all[1].props.children, 'enableConfine');
-  });
-
-  test('开启聚集：说明会关闭锁屏，确认按钮为主色', () => {
-    const { tree } = render({ kind: 'groupingDisablesConfine' });
-    assert.ok(texts(tree).includes('groupingDisablesConfine'));
-    const all = buttons(tree);
-    assert.equal(all.length, 2);
-    assert.equal(all[1].props.className, 'dsh-pet-cfg__btn is-primary');
-    assert.equal(all[1].props.children, 'enableGrouping');
+    assert.equal(all.length, 3);
+    assert.equal(all[1].props.children, 'modeCombinationImmediate');
+    assert.equal(all[1].props.className, 'dsh-pet-cfg__btn');
+    assert.equal(all[2].props.children, 'modeCombinationConfirm');
+    assert.equal(all[2].props.className, 'dsh-pet-cfg__btn is-primary');
   });
 
   test('损坏：标题与正文都换成损坏那套，正文里带真实路径', () => {

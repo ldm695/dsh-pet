@@ -10,12 +10,7 @@ import { type WorkStatusTurnContext } from '../work-status.ts';
 import type { WorkStatusBridge } from './work-status-bridge.ts';
 import type { HostSetup } from './setup.ts';
 import type { HostContext } from './context.ts';
-
-/** 在途调用的键：宿主给的 `callId`；没有标识时用临时 `Symbol` 占位。 */
-export type ToolCallKey = string | symbol;
-
-/** 每会话在途调用的记账表：会话标识 → （调用键 → 气泡文案）。 */
-export type ToolCallLedger = Map<string, Map<ToolCallKey, string>>;
+import type { ToolCallLedger } from './session-tool-ledger.ts';
 
 /** 会话通知的输入：装配期对象与更早的工厂。 */
 export type SessionNotifyInput = {

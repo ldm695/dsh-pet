@@ -54,60 +54,10 @@ Object.assign(PetSprite.prototype, {
    */
   prepareStageMoveSeek(el, next) {
     if (!this.pendingMove || this.pendingMove.anim !== next) return false;
-    if (this.pendingMove.resumeFromTail === true && Number.isFinite(el.duration) && el.duration > 0) {
-      const origLead = Math.max(0, Number(this.pendingMove.animLeadSec ?? this.pendingMove.leadSec) || 0);
-      const origTail = Math.max(0, Number(this.pendingMove.tailSec) || 0);
-      const walkStart = Math.min(origLead, Math.max(0, el.duration - 0.25));
-      const walkEnd = Math.max(walkStart + 0.1, el.duration - origTail);
-      const maxWalkSec = Math.max(0.1, walkEnd - walkStart);
-      const rawTravel =
-        Number.isFinite(this.pendingMove.remainingTravelSec) && this.pendingMove.remainingTravelSec > 0
-          ? this.pendingMove.remainingTravelSec
-          : Number.isFinite(this.pendingMove.remainingDuration) && this.pendingMove.remainingDuration > 0
-            ? Math.max(0.1, this.pendingMove.remainingDuration - origTail)
-            : maxWalkSec;
-      const clampedTravel = Math.min(maxWalkSec, Math.max(0.1, rawTravel));
-      const tailSeek = Math.max(walkStart, walkEnd - clampedTravel);
-      const effectiveTail = Math.max(0, el.duration - walkEnd);
-      this.pendingMove.startAnimTime = tailSeek < el.duration - 0.15 ? tailSeek : 0;
-      this.pendingMove.leadSec = Math.max(0, walkStart - this.pendingMove.startAnimTime);
-      this.pendingMove.tailSec = effectiveTail;
-      this.pendingMove.remainingDuration = Math.max(0.25, el.duration - this.pendingMove.startAnimTime);
-      this.pendingMove.resumeFromTail = false;
-    } else if (
-      this.pendingMove.resumeFromTail !== true &&
-      Number.isFinite(el.duration) &&
-      el.duration > 0 &&
-      Number.isFinite(this.pendingMove.startAnimTime) &&
-      this.pendingMove.startAnimTime > 0
-    ) {
-      // 1:1 虚拟播放头续播：用真实素材时长重新校准起手/收尾分界，不跳任何阶段。
-      const realDur = el.duration;
-      const origLead = Math.max(0, Number(this.pendingMove.origLeadSec ?? this.pendingMove.leadSec) || 0);
-      const origTail = Math.max(0, Number(this.pendingMove.origTailSec ?? this.pendingMove.tailSec) || 0);
-      const clampedSeek = Math.min(this.pendingMove.startAnimTime, Math.max(0, realDur - 0.15));
-      const walkEnd = Math.max(0, realDur - origTail);
-      const inOutro = this.pendingMove.outroOnly === true || clampedSeek >= walkEnd;
-      this.pendingMove.rawDuration = realDur;
-      this.pendingMove.startAnimTime = clampedSeek;
-      this.pendingMove.remainingDuration = Math.max(0.15, realDur - clampedSeek);
-      this.pendingMove.outroOnly = inOutro;
-      if (inOutro) {
-        this.pendingMove.leadSec = 0;
-        this.pendingMove.tailSec = Math.max(0, realDur - clampedSeek);
-      } else {
-        this.pendingMove.leadSec = Math.max(0, origLead - clampedSeek);
-        this.pendingMove.tailSec = origTail;
-      }
-    }
-    const resumeMoveTime =
-      Number.isFinite(this.pendingMove.startAnimTime) &&
-      this.pendingMove.startAnimTime > 0 &&
-      Number.isFinite(el.duration) &&
-      el.duration > 0 &&
-      this.pendingMove.startAnimTime < el.duration - 0.15
-        ? this.pendingMove.startAnimTime
-        : 0;
+    // 真实视频时长只影响移动计划的字段重算；DOM seek 仍留在本生命周期适配器中。
+    const seekPlan = window.DshPetStageMoveSeek.resolve(this.pendingMove, el.duration);
+    Object.assign(this.pendingMove, seekPlan.updates);
+    const resumeMoveTime = seekPlan.seekTime;
     if (resumeMoveTime > 0) {
       try {
         el.currentTime = resumeMoveTime;
@@ -418,6 +368,7 @@ Object.assign(PetSprite.prototype, {
     }
     const payload = {
       petId: this.pet.id,
+      groupingFadeIn: this._groupingFadeIn === true,
       targetDisplayIndex,
       pos: { x: this.pos.x, y: this.pos.y },
       customPos: this.customPos ? { rx: this.customPos.rx, ry: this.customPos.ry } : null,

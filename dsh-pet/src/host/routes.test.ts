@@ -879,18 +879,33 @@ describe('/pet-display/bulk —— 托盘批量显示', () => {
 });
 
 describe('/work-status —— 外部写入工作状态', () => {
-  type StateBody = { sections: { workStatus: { data: { state: string | null; task: string | null } } } };
+  type StateBody = {
+    sections: {
+      workStatus: {
+        data: {
+          state: string | null;
+          task: string | null;
+          sourceName: string | null;
+          agents: Array<{ key: string; state: string; task: string | null; sourceName: string; revision: number }>;
+        };
+      };
+    };
+  };
   const work = async () => JSON.parse((await call('/dsh-pet-7340/state')).body) as StateBody;
 
   test('POST 写入 state/task，/state 同步可见', async () => {
     const r = await call('/dsh-pet-7340/work-status', 'POST', JSON.stringify({ state: 'working', task: '编译中' }));
     assert.equal(r.status, 200);
     assert.deepEqual(JSON.parse(r.body), { state: 'working', task: '编译中' });
-    assert.deepEqual((await work()).sections.workStatus.data, {
-      state: 'working',
-      task: '编译中',
-      sessionId: null,
-    });
+    const data = (await work()).sections.workStatus.data;
+    assert.equal(data.state, 'working');
+    assert.equal(data.task, '编译中');
+    assert.equal(data.sourceName, '外部应用');
+    assert.deepEqual(
+      data.agents.map(({ key, state, task, sourceName }) => ({ key, state, task, sourceName })),
+      [{ key: 'api:client', state: 'working', task: '编译中', sourceName: '外部应用' }],
+    );
+    assert.equal(data.agents[0].revision, 1);
   });
 
   test('省略 task 保留上一次；显式 null / 空串清空', async () => {
@@ -912,7 +927,12 @@ describe('/work-status —— 外部写入工作状态', () => {
     const del = await call('/dsh-pet-7340/work-status', 'DELETE');
     assert.equal(del.status, 204);
     assert.equal(del.body, '');
-    assert.deepEqual((await work()).sections.workStatus.data, { state: null, task: null, sessionId: null });
+    assert.deepEqual((await work()).sections.workStatus.data, {
+      state: null,
+      task: null,
+      sourceName: null,
+      agents: [],
+    });
 
     const again = await call('/dsh-pet-7340/work-status', 'DELETE');
     assert.equal(again.status, 204);

@@ -7,6 +7,7 @@
  */
 import type { FunctionComponent } from 'react';
 import type { ModelSelection } from '../../shared/types.ts';
+import { MAX_TIMER_PERIOD_SEC } from '../../shared/timer-period.ts';
 import type { ModelCatalogGroup } from './picker/index.ts';
 import type { ModelPickerProps } from './picker/index.ts';
 import type { SettingsRuntime } from './runtime.ts';
@@ -126,7 +127,13 @@ export function makeModelCard(
           children: [
             numField('chatMemory', props.chatMemory, props.onChatMemoryChange),
             numField('chatImageLimit', props.chatImageLimit, props.onChatImageLimitChange),
-            numField('whisperPeriod', props.whisperPeriodSec, props.onWhisperPeriodChange, '1', '2147483'),
+            numField(
+              'whisperPeriod',
+              props.whisperPeriodSec,
+              props.onWhisperPeriodChange,
+              '1',
+              String(MAX_TIMER_PERIOD_SEC),
+            ),
           ],
         }),
         h('div', {

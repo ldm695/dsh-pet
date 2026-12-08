@@ -5,14 +5,16 @@
  * 密钥只写不回显，请求一律带本次运行的访问令牌。AI 是否可用只看地址、模型与密钥是否齐全。
  * @module dsh-pet/src/standalone/settings-page/script/ai
  */
+import { aiReadinessScript } from './ai-readiness.ts';
 
 /** 生成 AI 面板片段。 */
 export function aiScript(): string {
   return `
 const AI_SETTINGS_URL = '/standalone-ai/settings';
-const AI_STATUS_URL = '/standalone-ai/status';
 const AI_TEST_URL = '/standalone-ai/test';
 const AI_BALANCE_URL = '/standalone-ai/balance';
+
+${aiReadinessScript()}
 
 /** 最近一次已加载或已保存的 AI 表单基线，用于还原回原值时消除未保存提示。 */
 let savedAiBaseline = null;
@@ -41,31 +43,6 @@ function isAiDirty() {
   );
 }
 
-function markAiReadinessChecked() {
-  document.documentElement.dataset.dshAiReadyChecked = 'true';
-}
-
-function publishChatAiReadiness() {
-  const ready = state.aiReady === true;
-  window.__dshPetAiReady = ready;
-  const unavailable = byId('chat-ai-unavailable');
-  if (unavailable) unavailable.hidden = ready;
-  const host = byId('pet-chat-root');
-  if (host) {
-    host.querySelectorAll('.pet-chat-input').forEach((input) => { input.disabled = !ready; });
-    host.querySelectorAll('.pet-chat-send').forEach((button) => {
-      button.disabled = !ready || button.classList.contains('is-busy');
-    });
-    host.querySelectorAll('.pet-chat-file').forEach((input) => { input.disabled = !ready; });
-  }
-  window.dispatchEvent(new CustomEvent('dsh-pet-ai-readiness', { detail: { ready } }));
-}
-
-function updateBalanceButton() {
-  const button = byId('balance-btn');
-  if (button) button.disabled = !state.aiReady || !balanceSelect || balanceSelect.getValue() === '';
-}
-
 async function aiRequest(method, body) {
   const response = await fetch(AI_SETTINGS_URL, {
     method: method,
@@ -83,54 +60,6 @@ async function aiRequest(method, body) {
     throw new Error('设置未保存。请检查接口地址、模型名称与密钥，再重试。');
   }
   return response.json();
-}
-
-function applyAiReadiness(ready) {
-  state.aiReady = ready === true;
-  updateBalanceButton();
-  if (state.globals) renderPetsPanel();
-  publishChatAiReadiness();
-}
-
-async function refreshAiReadiness() {
-  let ready = false;
-  try {
-    const response = await fetch(AI_STATUS_URL, {
-      method: 'GET', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
-      headers: { 'X-DSH-Pet-Token': TOKEN },
-    });
-    if (!response.ok) throw new Error('status unavailable');
-    const data = await response.json();
-    ready = data && data.ready === true;
-  } catch {
-    ready = false;
-  }
-  applyAiReadiness(ready);
-  return state.aiReady;
-}
-
-async function verifySavedAiConnection() {
-  let ready = false;
-  try {
-    const response = await fetch('/standalone-ai/models', {
-      method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
-      headers: { 'X-DSH-Pet-Token': TOKEN, 'Content-Type': 'application/json' },
-      body: '{}',
-    });
-    if (!response.ok) throw new Error('连接检查失败（HTTP ' + response.status + '）');
-    const data = await response.json();
-    const selectedModel = String(byId('model').value || '').trim();
-    const selectedModelAvailable =
-      data?.ok === true && Array.isArray(data.models) && data.models.some((model) => model?.id === selectedModel);
-    // 页面解锁条件与主进程菜单保持一致：模型列表中存在所选项还不够，
-    // 服务端也必须确认这份已保存配置当前处于就绪状态。
-    ready = selectedModelAvailable && data.ready === true;
-  } catch {
-    ready = false;
-  } finally {
-    applyAiReadiness(ready);
-    markAiReadinessChecked();
-  }
 }
 
 function populateAi(data) {

@@ -9,27 +9,7 @@
  */
 
 const { isDesktopVisible } = require('./desktop-config.js');
-
-/** 托盘界面使用的控制端名称。 */
-const CONTROL_SURFACE_LABELS = Object.freeze({
-  web: 'Web',
-  desktop: 'Desktop',
-  standalone: 'Standalone',
-});
-
-/** 返回托盘中显示的控制端名称。 */
-function controlSurfaceLabel(surface) {
-  return CONTROL_SURFACE_LABELS[surface] || '';
-}
-
-/** 为托盘悬停名称追加当前控制端标识。 */
-function trayAppName(authority, fallback) {
-  const name = String(authority?.displayName || fallback);
-  const surfaceLabel = controlSurfaceLabel(authority?.surface);
-  if (!surfaceLabel) return name;
-  const baseName = name.replace(new RegExp(`\\s+${surfaceLabel}$`, 'i'), '').trim();
-  return `${baseName || name} · ${surfaceLabel}`;
-}
+const { buildTrayMenuModel } = require('./tray-menu-data.js');
 
 function createTray({
   app,
@@ -132,45 +112,11 @@ function createTray({
   async function buildMenuData() {
     const response = await hostRequest('GET', petRoute + '/config');
     const merged = JSON.parse(response.body || '{}');
-    if (merged?.main?.trayEnabled === false || merged?.ok === false) return null;
-    const pets = Object.values(merged)
-      .flatMap((conf) => (conf && Array.isArray(conf.pets) ? conf.pets : []))
-      .map((pet) => ({
-        id: String(pet?.id || ''),
-        name: String(pet?.name || '').trim(),
-        display: String(pet?.display || ''),
-      }))
-      .filter((pet) => pet.id);
-    if (!pets.length) return null;
-    lastPets = pets;
     const canQuit = await canQuitSelf();
-    const allVisible = pets.every((pet) => isDesktopVisible(pet.display));
-    const allHidden = pets.every((pet) => !isDesktopVisible(pet.display));
-    const authority = getAuthority();
-    const activeName = String(authority?.displayName || displayName);
-    return {
-      appName: trayAppName(authority, displayName),
-      iconPath: authority?.trayIconPath || '',
-      items: [
-        { label: authority?.openTarget === 'standalone' ? '打开设置' : '打开工作台', action: 'settings' },
-        { label: '查看日志', action: 'logs' },
-        { type: 'separator' },
-        { label: '桌宠显示', action: 'display', submenu: true },
-        { type: 'separator' },
-        ...(canQuit ? [{ label: `退出 ${activeName}`, action: 'quit' }] : []),
-      ],
-      submenu: [
-        { label: '全部显示', action: 'show-all', checked: allVisible },
-        { label: '全部隐藏', action: 'hide-all', checked: allHidden },
-        { type: 'separator' },
-        ...pets.map((pet) => ({
-          label: pet.name || pet.id,
-          action: 'toggle-pet',
-          petId: pet.id,
-          checked: isDesktopVisible(pet.display),
-        })),
-      ],
-    };
+    const model = buildTrayMenuModel({ merged, authority: getAuthority(), fallbackDisplayName: displayName, canQuit });
+    if (!model) return null;
+    lastPets = model.pets;
+    return model.menu;
   }
 
   async function handleAction(action, petId) {

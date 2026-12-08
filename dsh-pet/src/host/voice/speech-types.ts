@@ -3,6 +3,7 @@
  * 只有一层——provider 就是一套识别能力；语言由实现自己检测，不作为参数。
  * @module dsh-pet/src/host/voice/speech-types
  */
+import { isFilledString, isProviderId } from './validation.ts';
 
 /** 一次识别请求；字段在入口已校验。 */
 export interface SpeechInput {
@@ -47,14 +48,6 @@ export interface SpeechCatalog {
 /** 实现的缺省超时（ms）；本地 CPU 推理一句话远低于此。 */
 export const DEFAULT_SPEECH_TIMEOUT_MS = 30_000;
 
-/** provider id 的形状：kebab-case，避免配置里出现空白、斜杠这类需要转义的形态。 */
-const PROVIDER_ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
-
-/** 非空字符串：`trim` 之后仍有内容。 */
-function isFilledString(value: unknown): value is string {
-  return typeof value === 'string' && value.trim().length > 0;
-}
-
 /**
  * 校验一个注册定义；不合法即抛出，调用方在写入注册表之前调用。
  *
@@ -65,7 +58,7 @@ export function validateSpeechProvider(def: unknown): asserts def is SpeechProvi
   if (!def || typeof def !== 'object') throw new TypeError('语音识别 provider 定义必须是对象');
   const provider = def as Record<string, unknown>;
 
-  if (typeof provider.id !== 'string' || !PROVIDER_ID_PATTERN.test(provider.id)) {
+  if (!isProviderId(provider.id)) {
     throw new TypeError(`provider id 必须是小写 kebab-case，收到 ${JSON.stringify(provider.id)}`);
   }
   if (!isFilledString(provider.name)) {

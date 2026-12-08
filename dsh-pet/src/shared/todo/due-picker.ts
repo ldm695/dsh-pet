@@ -8,7 +8,7 @@
  * @module dsh-pet/src/shared/todo/due-picker
  */
 import { monthCells } from './calendar.ts';
-import { dueLabel, formatDateTimeLocal } from './format.ts';
+import { dueLabel, formatDateTimeLocal, pad2 } from './format.ts';
 
 /** 周一为一周首日，与国内日历习惯一致。 */
 const WEEK_HEAD = ['一', '二', '三', '四', '五', '六', '日'] as const;
@@ -67,11 +67,6 @@ interface PickerDom {
   grid: HTMLDivElement;
   hourChip: HTMLButtonElement;
   minuteChip: HTMLButtonElement;
-}
-
-/** 两位补零。 */
-function pad2(value: number): string {
-  return String(value).padStart(2, '0');
 }
 
 /** 造一个带 class 的元素。 */

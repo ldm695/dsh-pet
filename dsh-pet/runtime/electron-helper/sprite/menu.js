@@ -14,6 +14,29 @@ const OPEN_LABEL = { desktop: '打开工作台', standalone: '打开工作台', 
 const SLEEP_REFUSE_BUBBLE_MS = 8000;
 
 Object.assign(PetSprite.prototype, {
+  /** 返回右键菜单在当前窗口与宠物所在显示器上的可见交集。 */
+  visibleClampRect() {
+    // 比较双方都用屏幕坐标，返回的夹取矩形是窗口局部坐标。夹取用宠物所在的那块屏而不是外接矩形：
+    // 后者含空洞，按它夹菜单会伸进不属于任何显示器的区域。
+    const area = S.resolveRect(WORK_AREAS, this.pos.x + this.halfW, this.pos.y + this.halfH);
+    if (!area) return null;
+    if (CONFIG.stageMode) return this.stageVisibleClampRect?.(area) ?? null;
+    const winX = this.pos.x + VIEW.x - this.winOffset.x;
+    const winY = this.pos.y + VIEW.y - this.winOffset.y;
+    const winW = window.innerWidth;
+    const winH = window.innerHeight;
+    const ax = area.x + VIEW.x;
+    const ay = area.y + VIEW.y;
+    const vx0 = Math.max(ax, winX);
+    const vy0 = Math.max(ay, winY);
+    const vx1 = Math.min(ax + area.width, winX + winW);
+    const vy1 = Math.min(ay + area.height, winY + winH);
+    const w = vx1 - vx0;
+    const h = vy1 - vy0;
+    if (w < 40 || h < 40) return null;
+    return { x: vx0 - winX, y: vy0 - winY, w, h };
+  },
+
   async onContextMenu(e) {
     const d = this.dragState;
     if (d.active || d.dragging || this.justDragged || this.menuOpen || this.menuOpening) return;

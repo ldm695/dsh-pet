@@ -8,13 +8,11 @@
 import { flattenPetList, readAllConfig } from '../../config.ts';
 import type { ConfigPaths } from '../../config.ts';
 import { DESKTOP_WINDOW_MODE_SET, PET_DISPLAY_PRIORITY_SET } from '../../config/constants.ts';
+import { isDesktopVisible } from '../../../shared/config.ts';
 import type { DesktopHelperDeps } from './types.ts';
 
 /** DesktopPets的输入。 */
 export type DesktopPetsInput = Pick<DesktopHelperDeps, 'configPaths' | 'effectivePetList' | 'log'>;
-
-/** 该宠物是否参与桌面模式（Electron 透明窗）。 */
-const isDesktopVisible = (display: unknown): boolean => display === 'desktop' || display === 'both';
 
 /** 一次现读的判定结果（`flattenPetList` 的元素形状由配置层决定，这里只关心数量与 display）。 */
 interface DesktopDecision {

@@ -9,7 +9,7 @@
 
 [GitHub Releases](https://github.com/ldm695/dsh-pet/releases) 提供 DSH Pet 插件、独立程序，以及 DSH、Codex、Claude Code 和 Antigravity 的工作状态桥接插件。独立程序提供 ZIP 解压包和便携 EXE；桌宠插件提供 DSH 可安装的 `.tgz` 包。
 
-本次发行版本：[`0.4.9-ldm.18`](https://github.com/ldm695/dsh-pet/releases/tag/v0.4.9-ldm.18)。下载和安装步骤见[安装指南](INSTALL.md)。
+下载和安装步骤见[安装指南](INSTALL.md)，最新版本请查看 [GitHub Releases](https://github.com/ldm695/dsh-pet/releases/latest)。
 
 ## 文档导航
 
@@ -32,7 +32,7 @@
 
 ## 开发与反馈
 
-源码安装和本地构建步骤见[安装指南](INSTALL.md)。问题反馈与功能建议请使用本仓库的 [Issues](https://github.com/ldm695/dsh-pet/issues)。提交 Fork 修改前，可先查看 [当前差异](FORK_FEATURES.md) 与 Git 提交历史。
+源码安装和本地构建步骤见[安装指南](INSTALL.md)。维护代码时按职责与状态归属划分模块，保留现有入口、接口和运行方式；若拆分会扩大依赖面或分散同一生命周期状态，则保持相关逻辑协作。问题反馈与功能建议请使用本仓库的 [Issues](https://github.com/ldm695/dsh-pet/issues)。提交 Fork 修改前，可先查看 [当前差异](FORK_FEATURES.md) 与 Git 提交历史。
 
 ## 上游与许可
 

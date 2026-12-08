@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { STANDALONE_AI_API_PATHS } from '../standalone/ai-route-paths.ts';
 import { installDesktopAuth, type DesktopSession } from './desktop-auth.ts';
 
 test('only the local main renderer receives the capability, scoped to the API origin', () => {
@@ -36,6 +37,9 @@ test('only the local main renderer receives the capability, scoped to the API or
   const ownSettingsPage = { url: 'http://127.0.0.1:3080/standalone-ai/', parent: null };
   assert.equal(send(endpoint, ownFrame)['X-DSH-Pet-Token'], 'private-token');
   assert.equal(send(endpoint, ownSettingsPage)['X-DSH-Pet-Token'], 'private-token');
+  for (const path of STANDALONE_AI_API_PATHS) {
+    assert.equal(send(`http://127.0.0.1:3080${path}`, ownSettingsPage)['X-DSH-Pet-Token'], 'private-token');
+  }
   for (const frame of [
     undefined,
     null,

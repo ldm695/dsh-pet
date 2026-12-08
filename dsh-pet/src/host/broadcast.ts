@@ -11,8 +11,8 @@
  * @module dsh-pet/src/host/broadcast
  */
 
-import { findPetInstance } from './config.ts';
 import { matchMeme, readMemePool } from './memes.ts';
+import { resolveRequestedPet } from './requested-pet.ts';
 // url 参数的 scheme 规则与 /anim 是同一条（两个「第三方投喂」端点不各写一份，免得走样）
 import { normalizeHttpUrl } from './anim.ts';
 
@@ -67,20 +67,6 @@ export function normalizeBroadcastVoice(speak: unknown): boolean {
  *
  * 两种失败分开报（绝不默认退到列表第一只）：没给 → pet-required，给了但配置里没有 → unknown-pet。
  */
-function resolvePetId(
-  cfg: Record<string, Record<string, unknown>>,
-  requested: string,
-):
-  | { ok: true; petId: string; entry: string; conf: Record<string, unknown> }
-  | { ok: false; reason: PetFailure; message: string } {
-  const petId = String(requested ?? '').trim();
-  if (!petId) return { ok: false, reason: 'pet-required', message: 'pet 必填：要指定操作哪只桌宠' };
-  // 一次查找同时给出存在性与所属条目（entry = 素材根，配图池按它取）：校验与取值同源，后面不必再查
-  const found = findPetInstance(cfg, petId);
-  if (!found) return { ok: false, reason: 'unknown-pet', message: '没有这只桌宠：' + petId };
-  return { ok: true, petId, entry: found.entry, conf: found.conf };
-}
-
 /**
  * 把外部给的 { text, image, url, duration, anim } 与当前配置核对成一个结论。
  *
@@ -104,7 +90,7 @@ export function decideBroadcast(args: {
   const text = normalizeBroadcastText(args.text);
   if (!text) return { ok: false, reason: 'bad-request', message: 'text 为空' };
 
-  const who = resolvePetId(cfg, requested);
+  const who = resolveRequestedPet(cfg, requested);
   if (!who.ok) return { ok: false, reason: who.reason, message: who.message };
   const petId = who.petId;
 
@@ -143,7 +129,7 @@ export function decideBubbleClear(args: {
   /** `?pet=` 的原值（必填：空串 → pet-required） */
   requested: string;
 }): BubbleClearDecision {
-  const who = resolvePetId(args.cfg, args.requested);
+  const who = resolveRequestedPet(args.cfg, args.requested);
   if (!who.ok) return { ok: false, reason: who.reason, message: who.message };
   return { ok: true, petId: who.petId };
 }

@@ -17,8 +17,8 @@ export type TodoUrgency = 'overdue' | 'soon' | 'today' | 'later' | 'undated';
 /** 星期名，索引与 Date.getDay() 对齐。 */
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const;
 
-/** 两位补零。 */
-function pad2(value: number): string {
+/** 两位补零，供待办日期格式与日期选择器共用。 */
+export function pad2(value: number): string {
   return String(value).padStart(2, '0');
 }
 

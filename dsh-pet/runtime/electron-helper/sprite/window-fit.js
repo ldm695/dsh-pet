@@ -8,6 +8,18 @@
 'use strict';
 
 Object.assign(PetSprite.prototype, {
+  /** 根据窗口模式和宠物字体计算可容纳气泡与待办面板的透明余量。 */
+  initialWindowMargin(fontConf) {
+    const margin = this.size * WINDOW_MARGIN_RATIO;
+    if (CONFIG.stageMode) return { t: 0, r: 0, b: 0, l: 0 };
+    return {
+      t: Math.max(margin, S.bubbleTopMarginPx(fontConf, this.size), S.todoPanelTopMarginPx(fontConf, this.size)),
+      r: margin,
+      b: margin,
+      l: margin,
+    };
+  },
+
   /**
    * 越界允许量：命中区至少留 MIN_REACHABLE_PX 在屏幕内，其余部分可以挂到屏幕外。
    * 与网页端 clampReachableBox 同一条规则：宠物能挂出去，但右键永远点得到。

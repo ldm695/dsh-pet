@@ -11,6 +11,8 @@ import type { RouteResult } from '../http.ts';
 import type { TodoPatch } from '../todo/store.ts';
 import type { PetRouteDeps, RouteInput } from './types.ts';
 
+type TodoRouteDeps = Pick<PetRouteDeps, 'log' | 'todos'>;
+
 /** 路径前缀：`todos` 或 `todos/<id>`。 */
 const PREFIX = 'todos';
 
@@ -57,7 +59,7 @@ function readPatch(raw: Record<string, unknown>): TodoPatch | null {
 }
 
 /** 待办领域：未命中返回 undefined，命中返回应答。 */
-export async function handleTodoRoutes(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
+export async function handleTodoRoutes(deps: TodoRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
   const { body, method, rest } = input;
   if (rest !== PREFIX && !rest.startsWith(PREFIX + '/')) return undefined;
   const { log, todos } = deps;

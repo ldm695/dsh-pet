@@ -24,6 +24,11 @@ type DisplayPayload = {
   webVisible?: unknown;
 };
 
+type DisplayRouteDeps = Pick<
+  PetRouteDeps,
+  'configPaths' | 'lock' | 'petConfigDir' | 'requestRestart' | 'state' | 'userConfigPath' | 'userRoot'
+>;
+
 function hasDisplayPatch(payload: DisplayPayload): boolean {
   return payload.display !== undefined || payload.desktopVisible !== undefined || payload.webVisible !== undefined;
 }
@@ -39,11 +44,34 @@ function displayPatchShapeValid(payload: DisplayPayload): boolean {
   return hasDisplayPatch(payload);
 }
 
+/** 写完显示补丁后统一发布配置变化、撤锁与重启副作用。 */
+async function commitDisplayWrites(
+  deps: DisplayRouteDeps,
+  input: RouteInput,
+  writes: readonly { path: string; dir: string; body: string }[],
+  desktopChanged: boolean,
+  hideLockedIds: Iterable<string>,
+): Promise<RouteResult> {
+  try {
+    for (const write of writes) {
+      await mkdir(write.dir, { recursive: true });
+      await writeFile(write.path, write.body, 'utf8');
+    }
+  } catch (e) {
+    return failResult('generate-error', e instanceof Error ? e.message : String(e));
+  }
+
+  deps.state.writeSection('config', {});
+  for (const id of hideLockedIds) deps.lock.release({ petId: id, force: true });
+  if (desktopChanged && input.url.searchParams.get('deferRestart') !== '1') void deps.requestRestart();
+  return okResult(readAllConfig(deps.configPaths));
+}
+
 /**
  * 批量修改多只宠物；支持只切桌面或网页的一端布尔位，同一配置层只写一次。
  * 只有桌面可见性实际变化时才需要重启桌面 Helper；网页端只通过配置版本信号重拉。
  */
-export async function setPetsDisplay(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult> {
+export async function setPetsDisplay(deps: DisplayRouteDeps, input: RouteInput): Promise<RouteResult> {
   if (input.method !== 'POST') return methodNotAllowed();
   let payload: DisplayPayload & { ids?: unknown };
   try {
@@ -111,25 +139,13 @@ export async function setPetsDisplay(deps: PetRouteDeps, input: RouteInput): Pro
     writes.push({ path: resolved.layer.path, dir: resolved.layer.dir, body: JSON.stringify(clean, null, 2) });
   }
 
-  try {
-    for (const write of writes) {
-      await mkdir(write.dir, { recursive: true });
-      await writeFile(write.path, write.body, 'utf8');
-    }
-  } catch (e) {
-    return failResult('generate-error', e instanceof Error ? e.message : String(e));
-  }
-
-  deps.state.writeSection('config', {});
-  for (const id of hideLockedIds) deps.lock.release({ petId: id, force: true });
-  if (desktopChanged && input.url.searchParams.get('deferRestart') !== '1') void deps.requestRestart();
-  return okResult(readAllConfig(deps.configPaths));
+  return commitDisplayWrites(deps, input, writes, desktopChanged, hideLockedIds);
 }
 
 /**
  * 改一只宠物的完整显示状态或单独一端；返回改动后的成品聚合。
  */
-export async function setPetDisplay(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult> {
+export async function setPetDisplay(deps: DisplayRouteDeps, input: RouteInput): Promise<RouteResult> {
   if (input.method !== 'POST') return methodNotAllowed();
   let payload: DisplayPayload & { id?: unknown };
   try {
@@ -167,15 +183,7 @@ export async function setPetDisplay(deps: PetRouteDeps, input: RouteInput): Prom
   const pets = layerPets.map((p) => (String(p.id) === petId ? { ...p, ...nextVisibility } : p));
   const clean = saveUserConfig({ pets }, layer.existing);
   if (!clean) return failResult('bad-request', '宠物配置非法');
-  try {
-    await mkdir(layer.dir, { recursive: true });
-    await writeFile(layer.path, JSON.stringify(clean, null, 2), 'utf8');
-  } catch (e) {
-    return failResult('generate-error', e instanceof Error ? e.message : String(e));
-  }
-
-  deps.state.writeSection('config', {});
-  if (!nextVisibility.desktopVisible && !nextVisibility.webVisible) deps.lock.release({ petId, force: true });
-  if (desktopChanged && input.url.searchParams.get('deferRestart') !== '1') void deps.requestRestart();
-  return okResult(readAllConfig(deps.configPaths));
+  const write = { path: layer.path, dir: layer.dir, body: JSON.stringify(clean, null, 2) };
+  const hideLockedIds = !nextVisibility.desktopVisible && !nextVisibility.webVisible ? [petId] : [];
+  return commitDisplayWrites(deps, input, [write], desktopChanged, hideLockedIds);
 }

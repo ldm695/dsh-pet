@@ -1,10 +1,10 @@
 /**
- * “锁定在当前屏幕”与“聚集模式”的设置交互互斥规则。
+ * “锁定在当前屏幕”与“聚集模式”组合启用时的确认提示策略。
  *
  * 两个开关都只读取当前表单状态；确认后的实际写入仍由设置页外壳负责。
  */
 
-export type ModeConflictDialog = 'confineDisablesGrouping' | 'groupingDisablesConfine';
+export type ModeConflictDialog = 'modeCombination';
 
 export interface ModeSwitchState {
   confineToScreen: boolean;
@@ -17,11 +17,12 @@ export interface ModeSwitchState {
  * @param key - 正在切换的字段。
  * @param value - 切换后的值。
  * @param state - 当前两个开关的状态。
- * @returns 需要弹出的互斥确认场景，或 `null`。
+ * @returns 需要弹出的组合模式确认场景，或 `null`。
  */
 export function getModeConflictDialog(key: string, value: boolean, state: ModeSwitchState): ModeConflictDialog | null {
   if (!value) return null;
-  if (key === 'confineToScreen' && state.groupingEnabled) return 'confineDisablesGrouping';
-  if (key === 'groupingEnabled' && state.confineToScreen) return 'groupingDisablesConfine';
+  if ((key === 'confineToScreen' && state.groupingEnabled) || (key === 'groupingEnabled' && state.confineToScreen)) {
+    return 'modeCombination';
+  }
   return null;
 }

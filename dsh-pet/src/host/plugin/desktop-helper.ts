@@ -19,14 +19,36 @@ export type { DesktopHelperDeps };
  */
 export function createDesktopHelper(deps: DesktopHelperDeps) {
   const pets = createDesktopPets(deps);
-  const spawn = createDesktopSpawn({ ...deps, ...pets });
-  const sync = createDesktopSync({ ...deps, ...pets, ...spawn });
+  const spawn = createDesktopSpawn({
+    ctx: deps.ctx,
+    getHandlePetRoute: deps.getHandlePetRoute,
+    log: deps.log,
+    onConfigChanged: deps.onConfigChanged,
+    reportDownload: deps.reportDownload,
+    thumbUserRoot: deps.thumbUserRoot,
+    getHasDesktopPet: pets.getHasDesktopPet,
+    desktopPetList: pets.desktopPetList,
+    getTrayOn: pets.getTrayOn,
+    getDisplayPriority: pets.getDisplayPriority,
+    getDesktopWindowMode: pets.getDesktopWindowMode,
+    getDesktopHardwareAcceleration: pets.getDesktopHardwareAcceleration,
+  });
+  const sync = createDesktopSync({
+    log: deps.log,
+    logDesktopDecision: pets.logDesktopDecision,
+    desktopPetList: pets.desktopPetList,
+    getDisplayPriority: pets.getDisplayPriority,
+    startHelper: spawn.startHelper,
+    stopHelperAndWait: spawn.stopHelperAndWait,
+    requestRuntimeReconcile: spawn.requestRuntimeReconcile,
+  });
   return {
     startHelper: spawn.startHelper,
     stopHelper: spawn.stopHelper,
     requestRestart: sync.requestRestart,
     requestGroupingCenterMarker: spawn.requestGroupingCenterMarker,
     requestGroupingCenterRefresh: spawn.requestGroupingCenterRefresh,
+    requestGroupingGather: spawn.requestGroupingGather,
     assetRootFor: spawn.assetRootFor,
     userRootFor: spawn.userRootFor,
     markDisposed: spawn.markDisposed,

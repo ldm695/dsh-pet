@@ -125,10 +125,13 @@ export const ja: Record<Key, string> = {
   sync: 'デフォルトに戻す',
   confirmSync:
     'デフォルトに戻しますか？内蔵のデフォルト設定でユーザー設定を上書きするため、現在のカスタマイズ内容は失われます。',
-  confineDisablesGrouping: 'オンにするとペットのグループ化を解除します。',
-  groupingDisablesConfine: 'オンにすると「現在の画面に固定」を解除します。',
-  enableConfine: 'オンにする',
-  enableGrouping: 'オンにする',
+  modeCombinationBody:
+    '「現在の画面に固定」と「集合モード」を両方有効にすると、ペットは仮想中心のある画面に集まり、その画面から離れなくなります。睡眠中のペットはすぐに移動します。固定中または横移動のみのペットは制限を維持し、解除後に集合へ加わります。',
+  modeCombinationConfirm: '有効にする',
+  modeCombinationImmediate: '今すぐ集合',
+  groupingGathered: 'ペットが集合しています。',
+  groupingGatherFailed: '集合できませんでした。デスクトップ Helper が起動しているか確認してください。',
+  groupingGatherNow: '今すぐ集合',
   corruptTitle: 'ユーザー設定が破損しているため保存されませんでした',
   corruptConfirm: '強制保存',
   corruptBody:

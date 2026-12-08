@@ -6,39 +6,14 @@ import json
 import re
 import zipfile
 from pathlib import Path
+from pet_pack_config import (
+    NEW_ACTION_PACK,
+    NEW_ACTION_SOURCE,
+    prepare_pack_config,
+)
 
 
 UPSTREAM_DSH_PACK = "dsh"
-NEW_ACTION_SOURCE = "dsh1"
-NEW_ACTION_PACK = "deepseek"
-DISPLAY_NAMES = {
-    "claude": "Claude",
-    "deepseek": "DeepSeek",
-    "gemini": "Gemini",
-    "glm": "GLM",
-    "gpt": "GPT",
-    "grok": "Grok",
-    "kimi": "Kimi",
-    "qwen": "Qwen",
-}
-PERSONAS = json.loads((Path(__file__).resolve().parent / "pet-packs" / "personas.json").read_text(encoding="utf-8"))
-
-
-def configure_deepseek_walk(config: dict) -> None:
-    """按上游素材移动区间配置走路，同时从随机动作分类移除。"""
-    animations = dict(config["animations"])
-    moves = dict(animations["moves"])
-    walk = "走路"
-    actions = [item for item in moves["actions"] if (item if isinstance(item, str) else item.get("name")) != walk]
-    actions.append({"name": walk, "params": {"leadSec": 1.25, "tailSec": 26 / 12}})
-    moves["actions"] = actions
-    animations["moves"] = moves
-    animations["categories"] = [
-        {**category, "actions": [item for item in category["actions"] if item != walk]}
-        for category in animations["categories"]
-        if any(item != walk for item in category["actions"])
-    ]
-    config["animations"] = animations
 
 
 def package(
@@ -60,41 +35,16 @@ def package(
     parsed = json.loads(config.read_text(encoding="utf-8"))
     if not isinstance(parsed, dict) or not isinstance(parsed.get("pets"), list) or not parsed["pets"]:
         raise ValueError(f"{pack} 配置必须包含至少一只宠物")
-    packaged_config = dict(parsed)
-    animations = dict(packaged_config["animations"])
-    moves = dict(animations["moves"])
-    moves["actions"] = [{"name": action} if isinstance(action, str) else action for action in moves["actions"]]
-    animations["moves"] = moves
-    packaged_config["animations"] = animations
-    if source_pack == NEW_ACTION_SOURCE and pack == NEW_ACTION_PACK:
-        # 上游将「走路」标为未分类，但其素材元数据明确标有移动区间。
-        if (animation / "走路.webm").is_file():
-            configure_deepseek_walk(packaged_config)
-    if pack in PERSONAS:
-        packaged_config["whisperPrompt"] = PERSONAS[pack]
-    if pack in DISPLAY_NAMES:
-        packaged_config["displayName"] = DISPLAY_NAMES[pack]
-    packaged_config["pets"] = [
-        {
-            **{key: value for key, value in pet.items() if key not in ("horizontalOnly", "fixedEnabled")},
-            "webFixedEnabled": pet.get("webFixedEnabled", pet.get("fixedEnabled", False)),
-            "desktopFixedEnabled": pet.get("desktopFixedEnabled", pet.get("fixedEnabled", False)),
-            "webHorizontalOnly": pet.get("webHorizontalOnly", True),
-            "desktopHorizontalOnly": pet.get("desktopHorizontalOnly", False),
-            **(
-                {
-                    "id": pack + ("-main" if index == 0 else "-" + str(index + 1)),
-                    "name": DISPLAY_NAMES[pack],
-                }
-                if pack == NEW_ACTION_PACK
-                else {}
-            ),
-            "desktopVisible": True,
-            "webVisible": True,
-            "display": "both",
-        }
-        for index, pet in enumerate(parsed["pets"])
-    ]
+    packaged_config = prepare_pack_config(
+        parsed,
+        source_pack,
+        pack,
+        has_walk_asset=(
+            source_pack == NEW_ACTION_SOURCE
+            and pack == NEW_ACTION_PACK
+            and (animation / "走路.webm").is_file()
+        ),
+    )
 
     target = output / f"{pack}.dshpet"
     if target.exists():

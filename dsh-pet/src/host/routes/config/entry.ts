@@ -13,6 +13,11 @@ import type { PetRouteDeps, RouteInput } from '../types.ts';
 import { resolveConfigLayer } from './layer.ts';
 import { failResult, invalidJson, methodNotAllowed, okResult } from '../result.ts';
 
+type PetLayerRouteDeps = Pick<
+  PetRouteDeps,
+  'configPaths' | 'lock' | 'petConfigDir' | 'requestRestart' | 'state' | 'userConfigPath' | 'userRoot'
+>;
+
 /** main 条目连同全局字段走 PUT /config，本端点只收「种类」层。 */
 const MAIN_ENTRY = 'main';
 
@@ -31,7 +36,11 @@ const INVALID_PETS =
  * @param pets - 已过白名单的实例数组。
  * @returns 冲突描述列表；空数组表示没有冲突。
  */
-function conflictingIds(deps: PetRouteDeps, entry: string, pets: readonly Record<string, unknown>[]): string[] {
+function conflictingIds(
+  deps: Pick<PetLayerRouteDeps, 'configPaths'>,
+  entry: string,
+  pets: readonly Record<string, unknown>[],
+): string[] {
   const merged = readAllConfig(deps.configPaths);
   const taken = new Map<string, string>();
   for (const [key, conf] of Object.entries(merged)) {
@@ -58,7 +67,7 @@ function conflictingIds(deps: PetRouteDeps, entry: string, pets: readonly Record
  * @param input - 已解析的请求（方法、请求体）。
  * @returns 写后的成品聚合（与 GET /config 同一份），或失败实体。
  */
-export async function savePetLayer(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult> {
+export async function savePetLayer(deps: PetLayerRouteDeps, input: RouteInput): Promise<RouteResult> {
   if (input.method !== 'POST') return methodNotAllowed();
   let payload: { entry?: unknown; pets?: unknown };
   try {

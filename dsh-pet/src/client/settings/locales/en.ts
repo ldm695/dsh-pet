@@ -125,10 +125,13 @@ export const en: Record<Key, string> = {
   sync: 'Restore defaults',
   confirmSync:
     'Restore defaults? The bundled defaults will overwrite the user config; current customizations will be lost.',
-  confineDisablesGrouping: 'Turning this on will disable pet clustering.',
-  groupingDisablesConfine: 'Turning this on will disable “Lock to the current screen”.',
-  enableConfine: 'Turn on',
-  enableGrouping: 'Turn on',
+  modeCombinationBody:
+    'With both “Lock to the current screen” and “Clustering” enabled, pets gather on the screen containing the virtual center and stay there. Sleeping pets move immediately. Fixed and horizontal-only pets keep their screen restrictions and join after those restrictions are removed.',
+  modeCombinationConfirm: 'Enable',
+  modeCombinationImmediate: 'Gather now',
+  groupingGathered: 'Pets are gathering.',
+  groupingGatherFailed: 'Could not gather pets. Check that the desktop Helper is running.',
+  groupingGatherNow: 'Gather now',
   corruptTitle: 'User config is corrupted — not saved',
   corruptConfirm: 'Save anyway',
   corruptBody:

@@ -24,7 +24,17 @@ const plugins = [
     directory: 'dsh-pet-work-status-bridge',
     source: join(projectRoot, 'bridge-plugins', 'dsh-pet-work-status-bridge'),
     manifest: 'package.json',
-    publicFiles: ['package.json', 'index.js', 'client.js', 'cordis.patch.yml', 'icon.png', 'README.md'],
+    publicFiles: [
+      'package.json',
+      'index.js',
+      'bridge-writer.js',
+      'state.js',
+      'notifications.js',
+      'client.js',
+      'cordis.patch.yml',
+      'icon.png',
+      'README.md',
+    ],
     editionIcon: 'icon.png',
     getVersion: (manifest) => manifest.version,
   },
@@ -32,8 +42,28 @@ const plugins = [
     directory: 'codex-pet-work-status-bridge',
     source: join(projectRoot, 'bridge-plugins', 'codex-pet-work-status-bridge'),
     manifest: join('.codex-plugin', 'plugin.json'),
-    publicFiles: ['README.md', '.codex-plugin/plugin.json', 'hooks/hooks.json', 'hooks/bridge.cjs'],
+    publicFiles: [
+      'README.md',
+      '.codex-plugin/plugin.json',
+      'hooks/hooks.json',
+      'hooks/bridge.cjs',
+      'hooks/bridge-storage.cjs',
+      'hooks/status-state.cjs',
+    ],
     editionIcon: 'assets/icon.png',
+    marketplace: {
+      path: '.agents/plugins/marketplace.json',
+      contents: {
+        name: 'dsh-pet',
+        plugins: [
+          {
+            name: 'dsh-pet-work-status-bridge',
+            source: { source: 'local', path: './codex-pet-work-status-bridge-public' },
+            policy: { installation: 'AVAILABLE', authentication: 'ON_INSTALL' },
+          },
+        ],
+      },
+    },
     setEditionIconMetadata(manifest) {
       manifest.interface ??= {};
       manifest.interface.composerIcon = './assets/icon.png';
@@ -45,8 +75,31 @@ const plugins = [
     directory: 'claude-code-pet-work-status-bridge',
     source: join(projectRoot, 'bridge-plugins', 'claude-code-pet-work-status-bridge'),
     manifest: join('.claude-plugin', 'plugin.json'),
-    publicFiles: ['README.md', '.claude-plugin/plugin.json', 'hooks/hooks.json', 'hooks/bridge.cjs'],
+    publicFiles: [
+      'README.md',
+      '.claude-plugin/plugin.json',
+      'hooks/hooks.json',
+      'hooks/bridge.cjs',
+      'hooks/bridge-storage.cjs',
+      'hooks/status-state.cjs',
+      'hooks/transcript-records.cjs',
+      'hooks/transcript-watcher.cjs',
+    ],
     editionIcon: 'icon.png',
+    marketplace: {
+      path: '.claude-plugin/marketplace.json',
+      contents: {
+        name: 'dsh-pet',
+        owner: { name: 'DSH Pet' },
+        plugins: [
+          {
+            name: 'dsh-pet-work-status-bridge-claude-code',
+            source: './claude-code-pet-work-status-bridge-public',
+            description: '同步 Claude Code 会话与并行子代理的工作状态到 DSH Pet 桌宠。',
+          },
+        ],
+      },
+    },
     setEditionIconMetadata(manifest) {
       manifest.icon = './icon.png';
     },
@@ -56,7 +109,15 @@ const plugins = [
     directory: 'antigravity-pet-work-status-bridge',
     source: join(projectRoot, 'bridge-plugins', 'antigravity-pet-work-status-bridge'),
     manifest: 'plugin.json',
-    publicFiles: ['README.md', 'plugin.json', 'hooks.json', 'hooks/bridge.cjs', 'assets/logo.png'],
+    publicFiles: [
+      'README.md',
+      'plugin.json',
+      'hooks.json',
+      'hooks/bridge.cjs',
+      'hooks/bridge-storage.cjs',
+      'hooks/status-state.cjs',
+      'assets/logo.png',
+    ],
     editionIcon: 'assets/logo.png',
     setEditionIconMetadata(manifest) {
       manifest.logo = 'assets/logo.png';
@@ -193,49 +254,11 @@ for (const plugin of selectedPlugins) {
   }
 }
 
-if (selectedPlugins.some((plugin) => plugin.directory === 'codex-pet-work-status-bridge')) {
-  const marketplacePath = join(outputRoot, '.agents', 'plugins', 'marketplace.json');
+for (const plugin of selectedPlugins) {
+  if (!plugin.marketplace) continue;
+  const marketplacePath = join(outputRoot, plugin.marketplace.path);
   await mkdir(dirname(marketplacePath), { recursive: true });
-  await writeFile(
-    marketplacePath,
-    `${JSON.stringify(
-      {
-        name: 'dsh-pet',
-        plugins: [
-          {
-            name: 'dsh-pet-work-status-bridge',
-            source: { source: 'local', path: './codex-pet-work-status-bridge-public' },
-            policy: { installation: 'AVAILABLE', authentication: 'ON_INSTALL' },
-          },
-        ],
-      },
-      null,
-      2,
-    )}\n`,
-  );
-}
-
-if (selectedPlugins.some((plugin) => plugin.directory === 'claude-code-pet-work-status-bridge')) {
-  const marketplacePath = join(outputRoot, '.claude-plugin', 'marketplace.json');
-  await mkdir(dirname(marketplacePath), { recursive: true });
-  await writeFile(
-    marketplacePath,
-    `${JSON.stringify(
-      {
-        name: 'dsh-pet',
-        owner: { name: 'DSH Pet' },
-        plugins: [
-          {
-            name: 'dsh-pet-work-status-bridge-claude-code',
-            source: './claude-code-pet-work-status-bridge-public',
-            description: '同步 Claude Code 会话与并行子代理的工作状态到 DSH Pet 桌宠。',
-          },
-        ],
-      },
-      null,
-      2,
-    )}\n`,
-  );
+  await writeFile(marketplacePath, `${JSON.stringify(plugin.marketplace.contents, null, 2)}\n`);
 }
 
 console.log(`[package:bridge-plugins] Complete. Output: ${outputRoot}`);

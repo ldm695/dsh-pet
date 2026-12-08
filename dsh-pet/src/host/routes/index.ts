@@ -18,9 +18,12 @@ import { handleDesktopRoutes } from './desktop.ts';
 import { handleEnvironmentRoutes } from './environment.ts';
 import { handleGroupingRoutes } from './grouping.ts';
 import { handleInteractionRoutes } from './interaction.ts';
+import { handleLockRoutes } from './lock.ts';
 import { handleMenuRoutes } from './menu.ts';
+import { handleModelRoutes } from './models.ts';
 import { handleMotionRoutes } from './motion.ts';
 import { handlePlaybackRoutes } from './playback.ts';
+import { handlePoseRoutes } from './pose.ts';
 import { handleSessionRoutes } from './session.ts';
 import { handleStateRoutes } from './state.ts';
 import { handleSleepRoutes } from './sleep.ts';
@@ -33,13 +36,16 @@ const HANDLERS: readonly RouteHandler[] = [
   handleConfigRoutes,
   handleDesktopRoutes,
   handleMenuRoutes,
+  handleModelRoutes,
   handleStateRoutes,
   handleSessionRoutes,
   handleBalanceRoutes,
   handleEnvironmentRoutes,
   handleGroupingRoutes,
+  handleLockRoutes,
   handleInteractionRoutes,
   handleMotionRoutes,
+  handlePoseRoutes,
   handlePlaybackRoutes,
   handleSleepRoutes,
   handleChatRoutes,

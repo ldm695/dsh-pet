@@ -16,9 +16,8 @@ import { app, BrowserWindow } from 'electron';
 
 const require = createRequire(import.meta.url);
 const helperDir = fileURLToPath(new URL('../../runtime/electron-helper/', import.meta.url));
-const { DISPLAY_SYNC_DEBOUNCE_MS, clampWindowToActiveDisplays, createTopologyGuard } = require(
-  join(helperDir, 'main/display-topology-guard.js'),
-);
+const { DISPLAY_SYNC_DEBOUNCE_MS, createTopologyGuard } = require(join(helperDir, 'main/display-topology-guard.js'));
+const { clampWindowToActiveDisplays } = require(join(helperDir, 'main/display-geometry.js'));
 const { createDisplaySync } = require(join(helperDir, 'main/displays.js'));
 const { registerGroupPickerIpc } = require(join(helperDir, 'main/group-picker.js'));
 const { registerMenuWindowIpc } = require(join(helperDir, 'main/menu-window.js'));

@@ -223,6 +223,11 @@ contextBridge.exposeInMainWorld('petBridge', {
     ipcRenderer.on('pet:group-center-override', listener);
     return () => ipcRenderer.removeListener('pet:group-center-override', listener);
   },
+  onGroupingGather(cb) {
+    const listener = (_event, payload) => cb(payload);
+    ipcRenderer.on('pet:grouping-gather', listener);
+    return () => ipcRenderer.removeListener('pet:grouping-gather', listener);
+  },
   onMoveTargets(cb) {
     const listener = (_event, targets) => cb(targets);
     ipcRenderer.on('pet:move-target-snapshot', listener);

@@ -1,7 +1,6 @@
 /**
- * 共享层：把宿主半侧的成品配置拍平成渲染用宠物列表。
- * 不负责读取、合并与校验——那是宿主半侧 readAllConfig 的职责，本层只消费其结果。
- * 不依赖 React / DOM；宿主半侧不 import 本目录，其配置实现自包含、规则须与本层同步。
+ * 共享配置纯函数与成品配置拍平逻辑，供客户端、Host、Standalone 和桌面 Helper 共用。
+ * 不依赖 React / DOM，也不负责读取、合并与校验配置。
  * 条目级字段必须吹进每只实例：多实例共享所属条目的同一份值。
  * @module dsh-pet/src/shared/config
  */
@@ -16,7 +15,9 @@ import type {
   PhysicsParams,
   Weights,
 } from './types.ts';
+import { isDesktopVisible } from './pet-display.ts';
 
+export { isDesktopVisible, isWebVisible } from './pet-display.ts';
 /** 显示位置白名单。 */
 export const PET_DISPLAYS: PetDisplay[] = ['web', 'desktop', 'both', 'none'];
 
@@ -30,12 +31,6 @@ export const PET_DISPLAY_PRIORITIES: PetDisplayPriority[] = [
 
 /** 桌面多宠窗口模式白名单：per-display 每屏合并；per-pet 每只宠物使用独立窗口。 */
 export const DESKTOP_WINDOW_MODES: DesktopWindowMode[] = ['per-display', 'per-pet'];
-
-/** 该宠物是否参与浏览器半侧渲染。 */
-export const isWebVisible = (display: PetDisplay): boolean => display === 'web' || display === 'both';
-
-/** 该宠物是否参与桌面模式（Electron 透明窗）渲染。 */
-export const isDesktopVisible = (display: PetDisplay): boolean => display === 'desktop' || display === 'both';
 
 /** 当前配置中实际会创建桌面窗口的宠物数量。 */
 export const countDesktopVisiblePets = (pets: readonly Pick<Pet, 'display'>[]): number =>

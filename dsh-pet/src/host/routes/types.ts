@@ -136,12 +136,18 @@ export interface PetRouteDeps {
     topology: string | null;
   }) => Promise<{ ok: boolean; reason?: string }>;
   /** 通过桌面 Helper 刷新并保存虚拟中心点。 */
-  readonly requestGroupingCenterRefresh?: (payload: { intervalSec: number; confineToScreen: boolean }) => Promise<{
+  readonly requestGroupingCenterRefresh?: (payload: {
+    intervalSec: number;
+    confineToScreen: boolean;
+    groupingEnabled?: boolean;
+  }) => Promise<{
     ok: boolean;
     reason?: string;
     point?: { x: number; y: number };
     normalized?: { x: number; y: number };
   }>;
+  /** 将可移动的桌面宠物平滑重排到虚拟中心周围；oneShot 允许设置尚未保存时执行一次。 */
+  readonly requestGroupingGather?: (options?: { oneShot?: boolean }) => Promise<{ ok: boolean; reason?: string }>;
   /** 软取宿主可选服务（缺失返回 undefined）。 */
   readonly optionalService: (name: string) => unknown;
   /** 用户动画目录。 */

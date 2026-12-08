@@ -35,7 +35,7 @@ const collect = async (stream: AsyncIterable<{ text: string }>) => {
   return result.join('');
 };
 
-test('disabled model selection cannot be overridden; metadata and saves make no API calls', async () => {
+test('unverified saved settings stay unavailable; metadata and saves make no API calls', async () => {
   const home = mkdtempSync(join(tmpdir(), 'pet-ai-'));
   let calls = 0;
   const ai = createStandaloneAi(home, silent, {
@@ -52,13 +52,13 @@ test('disabled model selection cannot be overridden; metadata and saves make no 
     assert.equal(await ai.resolveModelInfo(), undefined);
     await assert.rejects(collect(ai.stream(options)), /not ready/);
     await ai.saveSettings(config);
-    assert.equal(ai.isReady(), true);
-    assert.deepEqual(ai.currentSelection(), { provider: 'standalone', model: 'test-model' });
-    assert.equal((await ai.listModels('standalone'))[0].id, 'test-model');
-    assert.equal((await ai.resolveModelInfo('standalone', 'test-model'))?.id, 'test-model');
+    assert.equal(ai.isReady(), false);
+    assert.deepEqual(ai.currentSelection(), { provider: 'standalone', model: '' });
+    assert.deepEqual(await ai.listModels('standalone'), []);
+    assert.equal(await ai.resolveModelInfo('standalone', 'test-model'), undefined);
     assert.equal(await ai.resolveModelInfo('other', 'test-model'), undefined);
-    await assert.rejects(collect(ai.stream({ ...options, provider: 'other' })), /selection/);
-    await assert.rejects(collect(ai.stream({ ...options, model: 'other' })), /selection/);
+    await assert.rejects(collect(ai.stream({ ...options, provider: 'other' })), /not ready/);
+    await assert.rejects(collect(ai.stream({ ...options, model: 'other' })), /not ready/);
     assert.equal(calls, 0);
     ai.dispose();
     assert.equal(ai.isReady(), false);
@@ -75,6 +75,11 @@ test('official OpenAI SDK extracts fragmented text once, maps text history and p
   const ai = createStandaloneAi(home, silent, {
     keyCodec: testCodec,
     fetch: async (url, init) => {
+      if (new URL(String(url)).pathname.endsWith('/models')) {
+        return new Response(JSON.stringify({ data: [{ id: 'test-model' }] }), {
+          headers: { 'content-type': 'application/json' },
+        });
+      }
       address = String(url);
       request = init;
       const chunks = [
@@ -88,6 +93,7 @@ test('official OpenAI SDK extracts fragmented text once, maps text history and p
   });
   try {
     await ai.saveSettings(config);
+    assert.equal((await ai.discoverModels({})).ok, true);
     assert.equal(await collect(ai.stream(options)), 'hello');
     assert.equal(address, 'https://example.test/v1/chat/completions');
     assert.equal(request?.redirect, 'error');
@@ -113,9 +119,21 @@ async function fixture(
   protocol = 'openai-compatible',
 ) {
   const home = mkdtempSync(join(tmpdir(), 'pet-ai-'));
-  const ai = createStandaloneAi(home, silent, { fetch: fetcher, keyCodec: testCodec });
+  const ai = createStandaloneAi(home, silent, {
+    fetch: async (url, init) => {
+      if (new URL(String(url)).pathname.endsWith('/models')) {
+        return new Response(
+          JSON.stringify({ data: [{ id: 'test-model' }, { id: 'claude-opus-5-5' }, { id: 'custom-claude' }] }),
+          { headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return fetcher(url, init);
+    },
+    keyCodec: testCodec,
+  });
   try {
     await ai.saveSettings({ ...config, protocol });
+    assert.equal((await ai.discoverModels({})).ok, true);
     await run(ai, home);
   } finally {
     ai.dispose();
@@ -285,6 +303,7 @@ test('Anthropic protocol uses explicit key, adaptive Opus without sampling, igno
     await fixture(
       async (ai) => {
         await ai.saveSettings({ baseUrl: 'https://api.anthropic.com', model: 'claude-opus-5-5' });
+        assert.equal((await ai.discoverModels({})).ok, true);
         const stream = ai.stream({ ...options, model: 'claude-opus-5-5' });
         if (refused) await assert.rejects(collect(stream), /could not answer/);
         else assert.equal(await collect(stream), 'hello');

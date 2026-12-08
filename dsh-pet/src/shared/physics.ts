@@ -39,6 +39,7 @@ export {
   TRAIL_KEEP_MS,
 } from './physics/constants.ts';
 export { landingSquash, squashScale } from './physics/squash.ts';
+export { physicsNumericFieldsValid } from './physics/validation.ts';
 export {
   screenOfBox,
   throwBounds,

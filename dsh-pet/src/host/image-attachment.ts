@@ -4,6 +4,7 @@
  * 形状、媒体类型白名单与 base64 规范化。
  * @module dsh-pet/src/host/image-attachment
  */
+import { decodeCanonicalBase64 } from './canonical-base64.ts';
 
 /** 图片媒体类型白名单，与宿主附件服务接受的集合一致。 */
 export type PetImageMediaType = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
@@ -63,10 +64,8 @@ export function parseImageAttachment(raw: unknown): ParsedImage {
   if (data.length > MAX_BASE64_CHARS) {
     return { ok: false, message: 'attachment.data 过长（请压缩或降低分辨率）' };
   }
-  // Buffer 解码会静默丢弃非法字符，所以用「重新编码必须与原文一致」确认它确实是规范 base64；
-  // 否则 `"abc!!!"` 会被悄悄解成别的字节，调用方以为发了 A、模型看到的却是 B。
-  const decoded = Buffer.from(data, 'base64');
-  if (decoded.length === 0 || decoded.toString('base64') !== data) {
+  const decoded = decodeCanonicalBase64(data);
+  if (!decoded) {
     return { ok: false, message: 'attachment.data 不是合法的 base64' };
   }
   return { ok: true, mediaType: mediaType as PetImageMediaType, bytes: new Uint8Array(decoded) };

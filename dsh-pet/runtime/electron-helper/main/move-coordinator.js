@@ -1,6 +1,7 @@
 'use strict';
 
 const { sendToWindow } = require('./window-send.js');
+const { liveSenderWindow } = require('./ipc-sender-window.js');
 
 const CHANNELS = {
   update: 'pet:move-target-update',
@@ -20,8 +21,8 @@ function registerMoveCoordinator({ ipcMain, BrowserWindow, windows, coordinator,
   };
   const winToPetCache = new WeakMap();
   const petFor = (event, explicitPetId) => {
-    const win = BrowserWindow.fromWebContents(event.sender);
-    if (!win || win.isDestroyed()) return null;
+    const win = liveSenderWindow(BrowserWindow, event);
+    if (!win) return null;
     if (typeof explicitPetId === 'string' && explicitPetId) {
       return windows.get(explicitPetId) === win ? explicitPetId : null;
     }
@@ -87,6 +88,7 @@ function registerMoveCoordinator({ ipcMain, BrowserWindow, windows, coordinator,
   });
   return {
     broadcast,
+    snapshot: () => coordinator.snapshot(),
     remove: (petId) => {
       coordinator.remove(petId);
       broadcast();

@@ -13,6 +13,8 @@ import { PACKAGE_ROOT } from '../paths.ts';
 import type { PetRouteDeps, RouteInput } from './types.ts';
 import type { RouteResult } from '../http.ts';
 
+type CharacterRouteDeps = Pick<PetRouteDeps, 'petConfigDir'>;
+
 /** 包内 assets 根：角色图按 `<素材根>-character.<ext>` 平铺在这里，与 `logo.png` 同层。 */
 const PACKAGE_ASSETS_DIR = join(PACKAGE_ROOT, 'assets');
 
@@ -32,7 +34,10 @@ interface CharacterFile {
  * 写成 `rest === 'character'` 的正向分支而不是反向守卫：scripts/check-openapi.mjs 按这个
  * 字面量收集宿主实现的路由，反向写法会让文档里的路径被误报成「实现里不存在」。
  */
-export async function handleCharacterRoutes(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
+export async function handleCharacterRoutes(
+  deps: CharacterRouteDeps,
+  input: RouteInput,
+): Promise<RouteResult | undefined> {
   if (input.rest !== 'character') return undefined;
 
   // 参数叫 root 而不是 pet：这里要的是素材根（目录前缀），不是 pets[].id（同 /logo 与 /pet-avatar）。

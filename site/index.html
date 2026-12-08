@@ -433,6 +433,20 @@ td.m{font-weight:600;white-space:nowrap}
 (function () {
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var css = function (n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); };
+  var escapeHtml = function (value) {
+    return String(value == null ? "" : value).replace(/[&<>"']/g, function (char) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char];
+    });
+  };
+  var safeHttpsUrl = function (value, hosts) {
+    try {
+      var url = new URL(String(value));
+      if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443")) return "";
+      return hosts.indexOf(url.hostname.toLowerCase()) >= 0 ? url.href : "";
+    } catch (_) {
+      return "";
+    }
+  };
 
   /* ---------------- 格式化 ---------------- */
   var fmt = function (n) { return (n == null ? 0 : n).toLocaleString("en-US"); };
@@ -514,7 +528,7 @@ td.m{font-weight:600;white-space:nowrap}
       g += '<text class="ax" x="' + (pad.l - 10) + '" y="' + (y + 4).toFixed(1) + '" text-anchor="end">' + yFmt(v) + "</text>";
     }
     tickIdx(n, 6).forEach(function (i) {
-      g += '<text class="ax" x="' + X(i).toFixed(1) + '" y="' + (H - 11) + '" text-anchor="middle">' + shortDate(pts[i].label) + "</text>";
+      g += '<text class="ax" x="' + X(i).toFixed(1) + '" y="' + (H - 11) + '" text-anchor="middle">' + escapeHtml(shortDate(pts[i].label)) + "</text>";
     });
     var d = pts.map(function (p, i) { return (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(p.value).toFixed(1); }).join(" ");
     var fill = "";
@@ -523,7 +537,7 @@ td.m{font-weight:600;white-space:nowrap}
         ' Z" fill="' + color + '" opacity=".10"/>';
     }
     host.innerHTML =
-      '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' + (cfg.label || "折线图") + '">' + g + fill +
+      '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' + escapeHtml(cfg.label || "折线图") + '">' + g + fill +
       '<path d="' + d + '" fill="none" stroke="' + color + '" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>' +
       '<g class="hover" opacity="0"><line class="cross" y1="' + pad.t + '" y2="' + (pad.t + ph) + '" stroke="' + color + '" stroke-width="1" stroke-dasharray="3 3"/>' +
       '<circle r="4.5" fill="#fff" stroke="' + color + '" stroke-width="2.5"/></g>' +
@@ -571,9 +585,9 @@ td.m{font-weight:600;white-space:nowrap}
         '" height="' + h.toFixed(1) + '" rx="2" fill="' + (cfg.color || css("--npm")) + '"/>';
     });
     tickIdx(n, 6).forEach(function (i) {
-      g += '<text class="ax" x="' + (pad.l + i * slot + slot / 2).toFixed(1) + '" y="' + (H - 11) + '" text-anchor="middle">' + shortDate(pts[i].label) + "</text>";
+      g += '<text class="ax" x="' + (pad.l + i * slot + slot / 2).toFixed(1) + '" y="' + (H - 11) + '" text-anchor="middle">' + escapeHtml(shortDate(pts[i].label)) + "</text>";
     });
-    host.innerHTML = '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' + (cfg.label || "柱状图") + '">' + g + bars +
+    host.innerHTML = '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' + escapeHtml(cfg.label || "柱状图") + '">' + g + bars +
       '<rect class="ov" x="' + pad.l + '" y="' + pad.t + '" width="' + pw + '" height="' + ph + '" fill="transparent"/></svg><div class="tip" hidden></div>';
 
     var svg = $("svg", host), ov = $(".ov", host), tip = $(".tip", host);
@@ -613,9 +627,9 @@ td.m{font-weight:600;white-space:nowrap}
       bars += '<rect x="' + (x + 1).toFixed(1) + '" y="' + Y(it.b).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(1, pad.t + ph - Y(it.b)).toFixed(1) + '" rx="2" fill="' + css("--traffic") + '"/>';
     });
     tickIdx(n, 7).forEach(function (i) {
-      g += '<text class="ax" x="' + (pad.l + i * slot + slot / 2).toFixed(1) + '" y="' + (H - 11) + '" text-anchor="middle">' + shortDate(items[i].label) + "</text>";
+      g += '<text class="ax" x="' + (pad.l + i * slot + slot / 2).toFixed(1) + '" y="' + (H - 11) + '" text-anchor="middle">' + escapeHtml(shortDate(items[i].label)) + "</text>";
     });
-    host.innerHTML = '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' + (cfg.label || "分组柱状图") + '">' + g + bars +
+    host.innerHTML = '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' + escapeHtml(cfg.label || "分组柱状图") + '">' + g + bars +
       '<rect class="ov" x="' + pad.l + '" y="' + pad.t + '" width="' + pw + '" height="' + ph + '" fill="transparent"/></svg><div class="tip" hidden></div>';
 
     var svg = $("svg", host), ov = $(".ov", host), tip = $(".tip", host);
@@ -637,7 +651,7 @@ td.m{font-weight:600;white-space:nowrap}
 
   function renderNav(d) {
     $("#navName").textContent = d.repo.name;
-    $("#navRepo").href = d.repo.html_url;
+    $("#navRepo").href = safeHttpsUrl(d.repo.html_url, ["github.com"]) || "#";
     $("#navStars").textContent = compact(d.repo.stars);
     $("#navStars").title = fmt(d.repo.stars) + " stars";
   }
@@ -647,9 +661,9 @@ td.m{font-weight:600;white-space:nowrap}
     $("#heroSub").textContent = d.repo.description;
     $("#heroUpdated").textContent = stamp(d.generated_at);
     $("#cardStamp").textContent = d.generated_at ? dt(d.generated_at) : "—";
-    $("#heroDesc").innerHTML = "仓库 <b>" + d.repo.full_name + "</b> 的公开数据汇总：Star 与 Fork 的逐日增长、" +
+    $("#heroDesc").innerHTML = "仓库 <b>" + escapeHtml(d.repo.full_name) + "</b> 的公开数据汇总：Star 与 Fork 的逐日增长、" +
       "npm 下载量、近 14 天的 Clone 与 View 流量，以及贡献者和版本发布。所有数字均来自公开接口，页面本身不写死任何值。";
-    $("#heroRepo").href = d.repo.html_url;
+    $("#heroRepo").href = safeHttpsUrl(d.repo.html_url, ["github.com"]) || "#";
     $("#installCmd").textContent = "npm i " + d.npm.package;
 
     var facts = [
@@ -660,7 +674,7 @@ td.m{font-weight:600;white-space:nowrap}
       d.repo.topics && d.repo.topics.length ? d.repo.topics.length + " 个 topics" : null,
       d.repo.archived ? "已归档" : "活跃维护中"
     ].filter(Boolean);
-    $("#heroFacts").innerHTML = facts.map(function (f) { return "<li>" + f + "</li>"; }).join("");
+    $("#heroFacts").innerHTML = facts.map(function (f) { return "<li>" + escapeHtml(f) + "</li>"; }).join("");
 
     var rows = [
       ["仓库", d.repo.full_name, "mono"],
@@ -677,7 +691,7 @@ td.m{font-weight:600;white-space:nowrap}
       ["npm 版本数", fmt(d.npm.version_count)]
     ];
     $("#heroKv").innerHTML = rows.map(function (r) {
-      return "<div><dt>" + r[0] + '</dt><dd class="' + (r[2] || "") + '">' + r[1] + "</dd></div>";
+      return "<div><dt>" + r[0] + '</dt><dd class="' + (r[2] || "") + '">' + escapeHtml(r[1]) + "</dd></div>";
     }).join("");
 
     var btn = $("#copyInstall");
@@ -749,7 +763,7 @@ td.m{font-weight:600;white-space:nowrap}
     $("#winGrid").innerHTML = wins.map(function (w) {
       var r = w.prev != null ? pct(w.v, w.prev) : null;
       var dpart = r ? ' · 环比 <b class="' + (r.charAt(0) === "-" ? "down" : "") + '">' + r + "</b>" : "";
-      return '<div class="win"><div class="k">' + w.k + "</div><div class=\"v\">" + fmt(w.v) + '</div><div class="d">' + w.note + dpart + "</div></div>";
+      return '<div class="win"><div class="k">' + w.k + "</div><div class=\"v\">" + fmt(w.v) + '</div><div class="d">' + escapeHtml(w.note) + dpart + "</div></div>";
     }).join("");
   }
   function prevMonthStart(t) {
@@ -768,8 +782,8 @@ td.m{font-weight:600;white-space:nowrap}
     for (var i = s.length - 1; i >= 0; i--) { if (s[i][1] > 0) { lastWith = s[i]; break; } }
     var total = sumRange(s, null, null);
     var zeros = s.filter(function (x) { return x[1] === 0; }).length;
-    $("#npmDesc").innerHTML = "npm 包 <b>" + d.npm.package + "</b> 累计 " + fmt(total) + " 次下载，" +
-      (lastWith ? "最后一天有数据的是 <b>" + lastWith[0] + "</b>（" + fmt(lastWith[1]) + " 次）。" : "");
+    $("#npmDesc").innerHTML = "npm 包 <b>" + escapeHtml(d.npm.package) + "</b> 累计 " + fmt(total) + " 次下载，" +
+      (lastWith ? "最后一天有数据的是 <b>" + escapeHtml(lastWith[0]) + "</b>（" + fmt(lastWith[1]) + " 次）。" : "");
     renderLine($("#npmChart"), {
       points: toPoints(s), color: css("--npm"), area: true, height: 340, label: "npm 逐日下载量",
       yFormat: function (v) { return compact(Math.round(v)); },
@@ -785,9 +799,9 @@ td.m{font-weight:600;white-space:nowrap}
     ];
     $("#npmWins").innerHTML = wins.map(function (w) {
       return '<div class="win"><div class="k">' + w.k + '</div><div class="v">' + compact(w.v) +
-        '</div><div class="d">' + w.note + "</div></div>";
+        '</div><div class="d">' + escapeHtml(w.note) + "</div></div>";
     }).join("");
-    $("#npmNote").innerHTML = "逐日序列从首发日 <code>" + d.npm.first_publish + "</code> 开始，请求区间到 <code>" + t +
+    $("#npmNote").innerHTML = "逐日序列从首发日 <code>" + escapeHtml(d.npm.first_publish) + "</code> 开始，请求区间到 <code>" + escapeHtml(t) +
       "</code>。序列里有 <b>" + zeros + "</b> 天接口原样返回 0，页面不补数也不估算：未发布日与 npm 侧数据缺口都照原样显示。" +
       "下载量包含 CI、镜像源与爬虫抓取，不能读成真实用户数。";
 
@@ -797,7 +811,7 @@ td.m{font-weight:600;white-space:nowrap}
       var o = sr[l[0]];
       if (!o) return "";
       return "<div><dt>" + l[1] + "</dt><dd>" + fmt(o.value) + '</dd></div><div><dt class="muted">窗口</dt><dd class="mono">' +
-        o.from + " → " + o.to + "</dd></div>";
+        escapeHtml(o.from) + " → " + escapeHtml(o.to) + "</dd></div>";
     }).join("");
     $("#npmSide").innerHTML = "自报区间与逐日序列在各自窗口上逐项核对；<code>last-year</code> 的窗口不含最后一天，因此会小于逐日合计。";
   }
@@ -805,7 +819,7 @@ td.m{font-weight:600;white-space:nowrap}
   function renderTraffic(d) {
     var tr = d.traffic, c = tr.clones, v = tr.views, w = tr.window;
     var cSum = sumRange(c, null, null), vSum = sumRange(v, null, null);
-    $("#trafficDesc").innerHTML = "近 " + w.days + " 天（" + w.from + " → " + w.to + "）Clone <b>" + fmt(cSum) +
+    $("#trafficDesc").innerHTML = "近 " + w.days + " 天（" + escapeHtml(w.from) + " → " + escapeHtml(w.to) + "）Clone <b>" + fmt(cSum) +
       "</b> 次、View <b>" + fmt(vSum) + "</b> 次。";
     $("#trafficNote").textContent = tr.note;
     var items = c.map(function (x, i) { return { label: x[0], a: x[1], b: v[i] ? v[i][1] : 0 }; });
@@ -831,8 +845,9 @@ td.m{font-weight:600;white-space:nowrap}
     var palette = ["--star", "--npm", "--traffic", "--warn"];
     $(".people").innerHTML = list.map(function (c, i) {
       var initials = String(c.login || "?").replace(/[^a-zA-Z0-9]/g, "").slice(0, 2).toUpperCase() || "?";
-      var ava = c.avatar_url
-        ? '<span class="ava"><img src="' + c.avatar_url + '" alt="" loading="lazy" referrerpolicy="no-referrer"></span>'
+      var avatarUrl = safeHttpsUrl(c.avatar_url, ["avatars.githubusercontent.com"]);
+      var ava = avatarUrl
+        ? '<span class="ava"><img src="' + escapeHtml(avatarUrl) + '" alt="" loading="lazy" referrerpolicy="no-referrer"></span>'
         : '<span class="ava" style="background:var(' + palette[i % palette.length] + ')">' + initials + "</span>";
       var diff = "";
       if (c.additions != null || c.deletions != null) {
@@ -841,8 +856,9 @@ td.m{font-weight:600;white-space:nowrap}
           ? '<span class="adds"><i class="plus">+' + compact(adds) + '</i><i class="minus">−' + compact(dels) + "</i></span>"
           : '<span class="adds">无代码行变更</span>';
       }
-      return '<a class="person' + (i === 0 ? " lead" : "") + '" href="' + (c.html_url || d.repo.html_url) + '" target="_blank" rel="noopener">' +
-        ava + '<span class="who"><b>' + c.login + "</b><span>" + fmt(c.contributions) + " commits</span>" + diff + "</span></a>";
+      var profileUrl = safeHttpsUrl(c.html_url, ["github.com"]) || safeHttpsUrl(d.repo.html_url, ["github.com"]) || "#";
+      return '<a class="person' + (i === 0 ? " lead" : "") + '" href="' + escapeHtml(profileUrl) + '" target="_blank" rel="noopener">' +
+        ava + '<span class="who"><b>' + escapeHtml(c.login) + "</b><span>" + fmt(c.contributions) + " commits</span>" + diff + "</span></a>";
     }).join("");
   }
 
@@ -860,7 +876,7 @@ td.m{font-weight:600;white-space:nowrap}
     var shown = relExpanded ? list : list.slice(0, REL_PAGE);
     $("#relList").innerHTML = shown.map(function (r) {
       var meta = r.assets > 0 ? r.assets + " 个资产 · <b>" + fmt(r.downloads) + "</b> 次下载" : "无资产文件";
-      return '<div class="rel"><span class="tag">' + r.tag + (r.prerelease ? " · pre" : "") + "</span>" +
+      return '<div class="rel"><span class="tag">' + escapeHtml(r.tag) + (r.prerelease ? " · pre" : "") + "</span>" +
         '<span class="meta">' + dt(r.published_at) + "<br>" + meta + "</span></div>";
     }).join("");
 
@@ -890,7 +906,7 @@ td.m{font-weight:600;white-space:nowrap}
         return '<div class="bar-row"><span class="n">' + name + '</span><span class="track"><i style="width:' +
           (val / scale * 100).toFixed(1) + "%;background:" + color + '"></i></span><span class="v">' + fmt(val) + "</span></div>";
       };
-      return '<div class="month"><div class="mh">' + m.month + "<span>净增 " + (m.net >= 0 ? "+" : "") + fmt(m.net) + "</span></div>" +
+      return '<div class="month"><div class="mh">' + escapeHtml(m.month) + "<span>净增 " + (m.net >= 0 ? "+" : "") + fmt(m.net) + "</span></div>" +
         row("Issue 新", m.opened, "var(--star)") + row("Issue 关", m.closed, "var(--npm)") +
         row("PR 新", p.opened, "var(--traffic)") + row("PR 合并", p.merged, "var(--warn)") + "</div>";
     }).join("");
@@ -899,7 +915,7 @@ td.m{font-weight:600;white-space:nowrap}
 
   function renderSources(d) {
     $("#srcBody").innerHTML = (d.sources || []).map(function (s) {
-      return '<tr><td class="m">' + s.metric + '</td><td class="cmd">' + s.command + "</td><td>" + s.note + "</td></tr>";
+      return '<tr><td class="m">' + escapeHtml(s.metric) + '</td><td class="cmd">' + escapeHtml(s.command) + "</td><td>" + escapeHtml(s.note) + "</td></tr>";
     }).join("");
   }
 
@@ -907,8 +923,9 @@ td.m{font-weight:600;white-space:nowrap}
     $("#footName").textContent = d.repo.full_name;
     $("#footLicense").textContent = d.repo.license || "未标注许可";
     $("#footStamp").textContent = "数据截止 " + stamp(d.generated_at) + (d.generated_by ? " · 生成器 " + d.generated_by : "");
-    $("#footRepo").href = d.repo.html_url;
-    $("#footNpm").href = d.npm.registry_url || ("https://www.npmjs.com/package/" + d.npm.package);
+    $("#footRepo").href = safeHttpsUrl(d.repo.html_url, ["github.com"]) || "#";
+    var npmUrl = safeHttpsUrl(d.npm.registry_url, ["www.npmjs.com"]);
+    $("#footNpm").href = npmUrl || "#";
   }
 
   function renderTabs() {
@@ -934,7 +951,7 @@ td.m{font-weight:600;white-space:nowrap}
     f.innerHTML = "<h2>数据没能加载</h2>" +
       "<p>页面数据来自 GitHub 与 npm 的公开接口，通常刷新一下就能恢复。</p>" +
       "<p>如果一直失败，可能是接口暂时不可用，稍后再试。</p>" +
-      '<p class="muted" style="font-size:12.5px">错误信息：' + (err && err.message ? err.message : err) + "</p>";
+      '<p class="muted" style="font-size:12.5px">错误信息：' + escapeHtml(err && err.message ? err.message : err) + "</p>";
   }
 
   var relMoreBtn = $("#relMore");

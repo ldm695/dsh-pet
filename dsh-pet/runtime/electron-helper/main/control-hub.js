@@ -5,49 +5,28 @@
  * @module dsh-pet/runtime/electron-helper/main/control-hub
  */
 
-const { createHash, randomBytes } = require('node:crypto');
-const { connect, createServer } = require('node:net');
-const { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } = require('node:fs');
-const { dirname, join } = require('node:path');
-const { tmpdir } = require('node:os');
-const { StringDecoder } = require('node:string_decoder');
+const { randomBytes } = require('node:crypto');
+const { createServer } = require('node:net');
+const { rmSync } = require('node:fs');
+const { createJsonLineDecoder, encodeJsonLineFrame } = require('./control-framing.js');
+const {
+  acquireStartupLock,
+  endpointFor,
+  ensureRuntimeStateDirectory,
+  releaseStartupLock,
+  removeOwnedRuntimeState,
+  removeStaleRuntimeState,
+  startupLockPathFor,
+  statePathFor,
+  writeRuntimeState,
+} = require('./control-runtime-state.js');
+const { CONTROL_SURFACE_PRIORITY, isSharedConfigRequest, ROUTE_SEGMENT } = require('../shared-core.js');
 
-const PRIORITY = Object.freeze({ web: 1, desktop: 2, standalone: 3 });
-// HTTP 正文上限为 10 MiB；JSON 字符串转义在控制字符上最多扩展到 6 倍。
-const MAX_FRAME_BYTES = 64 * 1024 * 1024;
 const DEFAULT_REGISTER_TIMEOUT_MS = 3000;
 const LOOPBACK_HOST = '127.0.0.1';
 
-/** 按 DSH 用户目录生成本机控制端点（Unix 套接字或 Windows 历史命名管道）。 */
-function endpointFor(home, platform = process.platform) {
-  const id = createHash('sha256').update(home.toLowerCase()).digest('hex').slice(0, 20);
-  return platform === 'win32' ? `\\\\.\\pipe\\dsh-pet-${id}` : join(tmpdir(), `dsh-pet-${id}.sock`);
-}
-
-/** 从运行时状态解析探测连接目标：优先 127.0.0.1 TCP 端口，其次套接字/历史命名管道路径。 */
-function resolveProbeTarget(state, fallbackEndpoint) {
-  if (state && Number.isInteger(state.port) && state.port > 0 && state.port <= 65535) {
-    if (state.host !== undefined && state.host !== LOOPBACK_HOST) return null;
-    return { host: LOOPBACK_HOST, port: state.port };
-  }
-  if (typeof state?.endpoint === 'string' && state.endpoint && !state.endpoint.startsWith('tcp://')) {
-    return state.endpoint;
-  }
-  return fallbackEndpoint || null;
-}
-
-/** 返回桌面运行实例状态文件路径。 */
-function statePathFor(home) {
-  return join(home, 'dsh-pet', 'control-runtime.json');
-}
-
-/** 返回桌面运行实例启动锁路径。 */
-function startupLockPathFor(home) {
-  return `${statePathFor(home)}.starting`;
-}
-
 function validSurface(value) {
-  return Object.hasOwn(PRIORITY, value);
+  return Object.hasOwn(CONTROL_SURFACE_PRIORITY, value);
 }
 
 function isConfigRequest(method, rawUrl) {
@@ -58,7 +37,7 @@ function isConfigRequest(method, rawUrl) {
   } catch {
     return false;
   }
-  const prefix = '/dsh-pet-7340/';
+  const prefix = `${ROUTE_SEGMENT}/`;
   if (!url.pathname.startsWith(prefix)) return false;
   let route;
   try {
@@ -66,20 +45,7 @@ function isConfigRequest(method, rawUrl) {
   } catch {
     return false;
   }
-  return (
-    (route === 'config' && ['GET', 'PUT', 'POST', 'PATCH'].includes(method)) ||
-    ([
-      'pet-display',
-      'pet-display/bulk',
-      'pet-config',
-      'grouping-center',
-      'grouping-center/report',
-      'grouping-center/show',
-      'grouping-center/refresh',
-    ].includes(route) &&
-      method === 'POST') ||
-    (route === 'grouping-center' && method === 'GET')
-  );
+  return isSharedConfigRequest(route, method);
 }
 
 /** 创建桌面运行实例控制中枢。 */
@@ -121,8 +87,8 @@ function createControlHub({
   function send(client, message) {
     if (!client?.socket || client.socket.destroyed) return false;
     try {
-      const frame = `${JSON.stringify(message)}\n`;
-      if (Buffer.byteLength(frame) > MAX_FRAME_BYTES) {
+      const frame = encodeJsonLineFrame(message);
+      if (frame === null) {
         client.socket.destroy();
         return false;
       }
@@ -137,7 +103,10 @@ function createControlHub({
     const next =
       [...clients.values()]
         .filter((client) => client.ready && !client.socket.destroyed)
-        .sort((a, b) => PRIORITY[b.surface] - PRIORITY[a.surface] || a.connectedAt - b.connectedAt)[0] ?? null;
+        .sort(
+          (a, b) =>
+            CONTROL_SURFACE_PRIORITY[b.surface] - CONTROL_SURFACE_PRIORITY[a.surface] || a.connectedAt - b.connectedAt,
+        )[0] ?? null;
     if (next === activeClient) return null;
     activeClient = next;
     sequence += 1;
@@ -310,8 +279,7 @@ function createControlHub({
     const client = {
       id: randomBytes(12).toString('hex'),
       socket,
-      decoder: new StringDecoder('utf8'),
-      buffer: '',
+      decodeFrame: createJsonLineDecoder(),
       ready: false,
       connectedAt: Date.now(),
       lastHeartbeat: Date.now(),
@@ -326,24 +294,11 @@ function createControlHub({
     client.authTimer.unref?.();
     socket.setNoDelay(true);
     socket.on('data', (chunk) => {
-      client.buffer += client.decoder.write(chunk);
-      let end;
-      while ((end = client.buffer.indexOf('\n')) >= 0) {
-        const line = client.buffer.slice(0, end);
-        client.buffer = client.buffer.slice(end + 1);
-        if (!line) continue;
-        if (Buffer.byteLength(line) > MAX_FRAME_BYTES) {
-          socket.destroy();
-          return;
-        }
-        try {
-          handleMessage(client, JSON.parse(line));
-        } catch {
-          socket.destroy();
-          return;
-        }
+      try {
+        client.decodeFrame(chunk, (message) => handleMessage(client, message));
+      } catch {
+        socket.destroy();
       }
-      if (Buffer.byteLength(client.buffer) > MAX_FRAME_BYTES) socket.destroy();
     });
     socket.on('close', () => {
       sockets.delete(socket);
@@ -360,101 +315,13 @@ function createControlHub({
     socket.on('error', () => {});
   });
 
-  function processExists(pid) {
-    if (!Number.isInteger(pid) || pid <= 0) return false;
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch (error) {
-      return error?.code === 'EPERM';
-    }
-  }
-
-  function acquireStartupLock() {
-    const lockToken = randomBytes(16).toString('hex');
-    const content = JSON.stringify({ pid: process.pid, token: lockToken, createdAt: Date.now() });
-    try {
-      const fd = openSync(startupLockPath, 'wx', 0o600);
-      writeFileSync(fd, content, 'utf8');
-      closeSync(fd);
-      return lockToken;
-    } catch (error) {
-      if (error?.code !== 'EEXIST') throw error;
-    }
-
-    let existing;
-    try {
-      existing = JSON.parse(readFileSync(startupLockPath, 'utf8'));
-    } catch {
-      existing = null;
-    }
-    let startupLockAge = 0;
-    try {
-      startupLockAge = Date.now() - statSync(startupLockPath).mtimeMs;
-    } catch {}
-    if (startupLockAge < 30000 && (!existing?.pid || processExists(existing.pid))) {
-      throw new Error('desktop runtime startup already in progress');
-    }
-
-    rmSync(startupLockPath, { force: true });
-    const fd = openSync(startupLockPath, 'wx', 0o600);
-    writeFileSync(fd, content, 'utf8');
-    closeSync(fd);
-    return lockToken;
-  }
-
-  function releaseStartupLock(lockToken) {
-    try {
-      const lock = JSON.parse(readFileSync(startupLockPath, 'utf8'));
-      if (lock.pid === process.pid && lock.token === lockToken) rmSync(startupLockPath, { force: true });
-    } catch {}
-  }
-
-  function endpointIsActive(target) {
-    if (!target) return Promise.resolve(false);
-    return new Promise((resolve) => {
-      const socket = connect(target);
-      let settled = false;
-      const finish = (active) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        socket.destroy();
-        resolve(active);
-      };
-      const timer = setTimeout(() => finish(false), 500);
-      timer.unref?.();
-      socket.once('connect', () => finish(true));
-      socket.once('error', (error) => {
-        // 历史高权限命名管道在低权限侧探测会报 EPERM/EACCES，说明端点确实处于占用态。
-        finish(error?.code === 'EPERM' || error?.code === 'EACCES');
-      });
-    });
-  }
-
-  async function removeStaleRuntimeState() {
-    let state;
-    try {
-      state = JSON.parse(readFileSync(statePath, 'utf8'));
-    } catch {
-      state = null;
-    }
-    const probeTarget = resolveProbeTarget(state, endpoint);
-    if (await endpointIsActive(probeTarget)) throw new Error('desktop runtime already owns the control endpoint');
-    if (state?.pid && processExists(state.pid)) {
-      throw new Error('desktop runtime process is active but its control endpoint is unavailable');
-    }
-    rmSync(statePath, { force: true });
-    if (process.platform !== 'win32') rmSync(endpoint, { force: true });
-  }
-
   async function listen() {
     if (closed) throw new Error('control hub is closed');
     if (server.listening) return true;
-    mkdirSync(dirname(statePath), { recursive: true });
-    const lockToken = acquireStartupLock();
+    ensureRuntimeStateDirectory(statePath);
+    const lockToken = acquireStartupLock(startupLockPath);
     try {
-      await removeStaleRuntimeState();
+      await removeStaleRuntimeState(statePath, endpoint);
       if (closed) throw new Error('control hub is closed');
       await new Promise((resolve, reject) => {
         const onError = (error) => {
@@ -487,19 +354,11 @@ function createControlHub({
             } else {
               statePayload = { endpoint, token, pid: process.pid, protocol: 1 };
             }
-            const fd = openSync(statePath, 'wx', 0o600);
-            try {
-              writeFileSync(fd, JSON.stringify(statePayload), 'utf8');
-            } finally {
-              closeSync(fd);
-            }
+            writeRuntimeState(statePath, statePayload);
             ownsEndpoint = true;
             resolve(true);
           } catch (error) {
-            try {
-              const state = JSON.parse(readFileSync(statePath, 'utf8'));
-              if (state.pid === process.pid && state.token === token) rmSync(statePath, { force: true });
-            } catch {}
+            removeOwnedRuntimeState(statePath, process.pid, token);
             if (server.listening) server.close();
             reject(error);
           }
@@ -511,7 +370,7 @@ function createControlHub({
       });
       return true;
     } finally {
-      releaseStartupLock(lockToken);
+      releaseStartupLock(startupLockPath, lockToken);
     }
   }
 
@@ -588,10 +447,7 @@ function createControlHub({
     }
     const cleanupEndpoint = () => {
       if (!ownsEndpoint) return;
-      try {
-        const state = JSON.parse(readFileSync(statePath, 'utf8'));
-        if (state.pid === process.pid && state.token === token) rmSync(statePath, { force: true });
-      } catch {}
+      removeOwnedRuntimeState(statePath, process.pid, token);
       if (process.platform !== 'win32') rmSync(endpoint, { force: true });
       ownsEndpoint = false;
     };

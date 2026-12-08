@@ -7,7 +7,7 @@
  */
 import { pick } from '../../../shared/pickers.ts';
 import { postAction } from '../../../shared/state.ts';
-import { isWorkingOverlapProtectedState } from '../../../shared/work-status.ts';
+import { isTerminalWorkStatus, isWorkingOverlapProtectedState } from '../../../shared/work-status.ts';
 import { ROUTE_PATH } from '../../../shared/constants.ts';
 import { resolveFontPx } from '../../../shared/fonts.ts';
 import { resolvePetSizePx } from '../../../shared/pet-size.ts';
@@ -31,6 +31,7 @@ import { createCardAnimation } from './animation.ts';
 import { createCardDrag } from './drag.ts';
 import { createCardEntry, type CardEntry } from './entry.ts';
 import { createCardMotion } from './motion.ts';
+import { createPoseReporter } from './pose-report.ts';
 import { createCardState } from './state.ts';
 import { createCueEffects } from './cue-effects.ts';
 import { createLockFreeze } from './lock-freeze.ts';
@@ -69,6 +70,7 @@ export function createCardRuntime(rt: PetRuntime) {
   const useCardMotion = createCardMotion({ useEffect, useRef });
   const useCardDrag = createCardDrag({ useRef, useEffect });
   const useCardEntry = createCardEntry({ useEffect, useRef });
+  const usePoseReporter = createPoseReporter({ useEffect, useRef });
 
   return function useCardRuntime(props: PetCardProps): CardViewProps {
     const {
@@ -167,30 +169,7 @@ export function createCardRuntime(rt: PetRuntime) {
       // eslint-disable-next-line react-hooks/exhaustive-deps -- setter 稳定，变化原因只有这三个位置字段
     }, [cfg.position.corner, cfg.position.marginX, cfg.position.marginY]);
 
-    // 只记录已经落到页面上的位置；同一帧内连续拖动/走位合并为一次上报。
-    const poseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    useEffect(() => {
-      if (poseTimerRef.current !== null) clearTimeout(poseTimerRef.current);
-      poseTimerRef.current = setTimeout(() => {
-        poseTimerRef.current = null;
-        const root = rootRef.current;
-        if (!root) return;
-        const rect = root.getBoundingClientRect();
-        const x = customPos ? customPos.rx : (rect.left + halfW) / Math.max(1, window.innerWidth);
-        const y = customPos ? customPos.ry : (rect.top + halfH) / Math.max(1, window.innerHeight);
-        void postAction(ROUTE_PATH + '/pose/report?pet=' + encodeURIComponent(cfg.id) + '&surface=web', {
-          x,
-          y,
-          facing,
-          facingY,
-        });
-      }, 250);
-      // 仅清除最后一次排队的合并上报。
-      return () => {
-        if (poseTimerRef.current !== null) clearTimeout(poseTimerRef.current);
-        poseTimerRef.current = null;
-      };
-    }, [cfg.id, customPos, facing, facingY, halfH, halfW]);
+    usePoseReporter({ customPos, facing, facingY, halfH, halfW, petId: cfg.id, rootRef });
 
     // 四种气泡的单槽：显隐、停留计时与优先级都在 bubble-slots，这里只喂视图输入。
     const bubbles = useBubbleSlots({
@@ -200,7 +179,7 @@ export function createCardRuntime(rt: PetRuntime) {
       balanceManual,
       env: env ?? null,
       workStatusEnabled: cfg.workStatusEnabled,
-      workTerminal: workStatus?.state === 'success' || workStatus?.state === 'error',
+      workTerminal: isTerminalWorkStatus(workStatus?.state),
       workSessionId: workStatus?.sessionId ?? null,
       ...(onFocusSession === undefined ? {} : { onFocusSession }),
     });

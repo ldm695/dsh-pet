@@ -21,6 +21,7 @@ files:
   - assets/sound/**
   - assets/config.jsonc
   - assets/logo.png
+  - assets/tray.ico
   - package.json
   - '!node_modules/**'
   - from: dist-app/.koffi-stage/js

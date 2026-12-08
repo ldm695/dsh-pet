@@ -8,35 +8,10 @@ import {
   MAX_GROUP_CENTER_INTERVAL_SEC,
   MIN_GROUP_CENTER_INTERVAL_SEC,
 } from '../../shared/pet-grouping.ts';
-import { ROUTE_PATH } from '../../shared/constants.ts';
+import { requestGroupingAction } from './grouping-commands.ts';
+import type { GroupingBridge } from './grouping-commands.ts';
 import type { SettingsRuntime } from './runtime.ts';
 import { makeUiKit, numberInputProps } from './ui.ts';
-
-interface GroupingCenterPoint {
-  x: number;
-  y: number;
-}
-
-interface GroupingCenterResult {
-  ok: boolean;
-  reason?: string;
-  point?: GroupingCenterPoint;
-  normalized?: GroupingCenterPoint;
-}
-
-interface GroupingBridge {
-  refresh(
-    intervalSec: number,
-    theme?: 'system' | 'light' | 'dark',
-    confineToScreen?: boolean,
-  ): Promise<GroupingCenterResult>;
-  pick(
-    intervalSec: number,
-    theme?: 'system' | 'light' | 'dark',
-    confineToScreen?: boolean,
-  ): Promise<GroupingCenterResult>;
-  showCenter(fixedCenterEnabled: boolean, fixedCenter: GroupingCenterPoint): Promise<GroupingCenterResult>;
-}
 
 export interface GroupingCardProps {
   busy: boolean;
@@ -50,7 +25,7 @@ export interface GroupingCardProps {
   onEnabledChange: (value: boolean) => void;
   onCenterIntervalChange: (value: number) => void;
   onFixedCenterEnabledChange: (value: boolean) => void;
-  onFixedCenterChange: (value: { x: number; y: number }) => void;
+  onFixedCenterChange: (value: { x: number; y: number }) => void | Promise<void>;
 }
 
 const groupingBridge = (): GroupingBridge | undefined =>
@@ -68,7 +43,7 @@ export function makeGroupingCard(rt: SettingsRuntime): FunctionComponent<Groupin
     const refreshAvailable = controlsAvailable && !props.fixedCenterEnabled;
     const centerIntervalMinutes = Math.round((props.centerIntervalSec || DEFAULT_GROUP_CENTER_INTERVAL_SEC) / 60);
 
-    const run = async (kind: 'refresh' | 'pick' | 'show') => {
+    const run = async (kind: 'refresh' | 'pick' | 'show' | 'gather') => {
       if ((!bridge && kind === 'pick') || !controlsAvailable || actionBusy) return;
       setActionBusy(true);
       setFeedback({
@@ -78,37 +53,49 @@ export function makeGroupingCard(rt: SettingsRuntime): FunctionComponent<Groupin
             ? t('groupingCenterShowing')
             : kind === 'refresh'
               ? t('groupingRefreshing')
-              : t('groupingPicking'),
+              : kind === 'pick'
+                ? t('groupingPicking')
+                : t('groupingGathered'),
       });
       try {
-        let result: GroupingCenterResult;
-        if (kind === 'show') {
-          result = bridge
-            ? await bridge.showCenter(props.fixedCenterEnabled, props.fixedCenter)
-            : await fetch(ROUTE_PATH + '/grouping-center/show', {
-                method: 'POST',
-                headers: { 'content-type': 'application/json' },
-                body: JSON.stringify({
-                  fixedCenterEnabled: props.fixedCenterEnabled,
-                  fixedCenter: props.fixedCenter,
-                }),
-              }).then((response) => response.json() as Promise<GroupingCenterResult>);
-        } else if (kind === 'refresh') {
-          result = bridge
-            ? await bridge.refresh(props.centerIntervalSec, props.uiTheme, props.confineToScreen)
-            : await fetch(ROUTE_PATH + '/grouping-center/refresh', {
-                method: 'POST',
-                headers: { 'content-type': 'application/json' },
-                body: JSON.stringify({
+        const result = await requestGroupingAction(
+          kind === 'show'
+            ? { kind, bridge, fixedCenterEnabled: props.fixedCenterEnabled, fixedCenter: props.fixedCenter }
+            : kind === 'refresh'
+              ? {
+                  kind,
+                  bridge,
                   intervalSec: props.centerIntervalSec,
+                  theme: props.uiTheme,
                   confineToScreen: props.confineToScreen,
-                }),
-              }).then((response) => response.json() as Promise<GroupingCenterResult>);
-        } else {
-          result = await bridge!.pick(props.centerIntervalSec, props.uiTheme, props.confineToScreen);
-        }
-        if (kind === 'pick' && result.normalized) props.onFixedCenterChange(result.normalized);
-        if (kind === 'show' && result.ok) {
+                  groupingEnabled: props.enabled,
+                }
+              : kind === 'pick'
+                ? {
+                    kind,
+                    bridge: bridge!,
+                    intervalSec: props.centerIntervalSec,
+                    theme: props.uiTheme,
+                    confineToScreen: props.confineToScreen,
+                    groupingEnabled: props.enabled,
+                  }
+                : { kind, bridge },
+        );
+        if (kind === 'pick' && result.normalized) await props.onFixedCenterChange(result.normalized);
+        if (kind === 'gather') {
+          const centerUnavailable =
+            result?.reason === 'center-unavailable' || result?.reason === 'grouping-center-unavailable';
+          setFeedback({
+            error: result?.ok !== true,
+            text: t(
+              result?.ok === true
+                ? 'groupingGathered'
+                : centerUnavailable
+                  ? 'groupingCenterUnavailable'
+                  : 'groupingGatherFailed',
+            ),
+          });
+        } else if (kind === 'show' && result.ok) {
           setFeedback({ error: false, text: t('groupingCenterShown') });
         } else if (
           kind === 'show' &&
@@ -131,7 +118,7 @@ export function makeGroupingCard(rt: SettingsRuntime): FunctionComponent<Groupin
           setFeedback({ error: true, text: t('groupingCenterFailed') });
         }
       } catch {
-        setFeedback({ error: true, text: t('groupingCenterFailed') });
+        setFeedback({ error: true, text: t(kind === 'gather' ? 'groupingGatherFailed' : 'groupingCenterFailed') });
       } finally {
         setActionBusy(false);
       }
@@ -198,6 +185,13 @@ export function makeGroupingCard(rt: SettingsRuntime): FunctionComponent<Groupin
                   }),
                 ]
               : []),
+            h('button', {
+              type: 'button',
+              className: 'dsh-pet-cfg__btn',
+              disabled: !controlsAvailable || actionBusy,
+              onClick: () => void run('gather'),
+              children: t('groupingGatherNow'),
+            }),
           ],
         }),
         h('p', {

@@ -14,6 +14,10 @@ export interface VoiceInfo {
   readonly default: boolean;
 }
 
+/** 内置 Edge provider 的稳定标识与展示名；设置页只依赖这些元数据，不加载合成实现。 */
+export const EDGE_PROVIDER_ID = 'edge';
+export const EDGE_PROVIDER_NAME = 'Edge';
+
 /** 内置实现的四个中文音色；标记 `default` 的那个是缺省值。 */
 export const VOICES: readonly VoiceInfo[] = [
   { id: 'zh-CN-XiaoxiaoNeural', name: '晓晓', tag: '女 · 通用', default: false },

@@ -8,6 +8,31 @@
 'use strict';
 
 Object.assign(PetSprite.prototype, {
+  initPlayback(pet) {
+    // 动画池与权重由拍平层按条目注入（renderer 的 S.flattenConfigPets），条目缺 animations 就是配置不全：
+    // 明确报错交给 boot 的红条与 5s 重试，绝不回落到没有定义的全局（那只会变成一句 ReferenceError）。
+    if (!pet.animations) throw new Error('宠物缺少 animations 段：' + String(pet.id ?? ''));
+    this.animations = pet.animations;
+    this.weights = pet.animationWeights;
+    this.front = 0; // 0 = A, 1 = B
+    this.pending = null;
+    this.gen = 0;
+    this.anim = this.animations.idle[0] ?? '';
+    this._frontAnim = '';
+    this.once = true;
+    // 播放回执按真实播放段编号区分自播与第三方点播，即使动画名称相同也不能混淆。
+    this.playback = null;
+  },
+
+  /** 上报第三方点播的真实播放状态；自播动画不进入播放回执协议。 */
+  reportPlayback(playbackId, status, reason) {
+    if (!playbackId) return;
+    const body = reason ? { status, reason } : { status };
+    void S.postAction(BASE + '/playback/' + encodeURIComponent(playbackId) + '/report', body).then((ok) => {
+      if (!ok) console.warn('[dsh-pet] 播放回执未送达 pet=' + this.pet.id + ' id=' + playbackId + ' status=' + status);
+    });
+  },
+
   clearPlaybackRecovery() {
     if (this.playbackRecoveryTimer != null) {
       window.clearTimeout(this.playbackRecoveryTimer);
@@ -273,7 +298,7 @@ Object.assign(PetSprite.prototype, {
     }
     console.log(stamp + ' 占用锁解除：恢复');
     if (this.headlessHidden) return;
-    if (this.runDeferredDisplayContainmentCheck()) return;
+    if (!this.isGroupingMarked() && this.runDeferredDisplayContainmentCheck()) return;
     // 解冻：睡姿优先接回（冻结只暂停、没换源，续播即可），其次非终态工作状态回档位循环，
     // 否则回 idle 一次，播完由 handleEnded 接回随机链。
     if (this.resumeSleepAnim()) return;
@@ -390,6 +415,14 @@ Object.assign(PetSprite.prototype, {
     // 播完由 handleEnded 清掉睡觉态再回到这里（那时 sleeping 已经为 false）。
     if (this.sleeping) return;
     this.stopMove();
+    if (this.isGroupingMigrationPending()) {
+      const migrating = this.tryMove(undefined, undefined, false);
+      if (migrating !== false) {
+        if (typeof migrating === 'string') this.playOnce(migrating);
+        else this.playOnce(this.anim);
+        return;
+      }
+    }
     if (this.needsRelocation && !this.pet.desktopFixedEnabled) {
       const yielded = this.tryMove(undefined, undefined, false);
       if (yielded !== false) {
@@ -453,8 +486,8 @@ Object.assign(PetSprite.prototype, {
         this.setMoveTargetSleeping(false);
         this.sleepSet = null;
         this.sleepPhase = null;
-        if (this.runDeferredDisplayContainmentCheck()) return;
-        if (this.displayReturnReason && this.startDisplayContainmentMove()) return;
+        if (!this.isGroupingMarked() && this.runDeferredDisplayContainmentCheck()) return;
+        if (!this.isGroupingMarked() && this.displayReturnReason && this.startDisplayContainmentMove()) return;
         this.playIdle();
         return;
       }
@@ -472,18 +505,20 @@ Object.assign(PetSprite.prototype, {
     if (this.frozen) return;
     if (this.moveAnim === this.anim && this.finishMoveDrive) this.finishMoveDrive();
     if (this.moveOutroState && this.moveOutroState.anim === this.anim) this.moveOutroState = null;
-    if (this.runDeferredDisplayContainmentCheck()) return;
+    if (!this.isGroupingMarked() && this.runDeferredDisplayContainmentCheck()) return;
     if (this.displayCorrectionAfterMove) {
       this.displayCorrectionAfterMove = false;
-      if (this.startDisplayContainmentMove()) return;
+      if (!this.isGroupingMarked() && this.startDisplayContainmentMove()) return;
     }
     // A sleep transition may have been canceled while entering sleep. Once that animation
     // finishes, resume the deferred display return before advancing the ordinary random chain.
-    if (this.displayReturnReason && !this.sleeping && this.startDisplayContainmentMove()) return;
+    if (!this.isGroupingMarked() && this.displayReturnReason && !this.sleeping && this.startDisplayContainmentMove())
+      return;
     // Let the current route finish, then handle the sleeper/worker-specific departure immediately.
     // Display-return handling above retains its higher priority.
     if (
       this.needsMoveImmediately &&
+      !this.isGroupingMarked() &&
       !this.sleeping &&
       !this.frozen &&
       !this.pet.desktopFixedEnabled &&
@@ -620,8 +655,8 @@ Object.assign(PetSprite.prototype, {
   // preferredName 传入时固定用该动画（菜单点播移动动画），否则与随机链一致随机选。
   tryMove(preferredName, playbackId, verticalOnly) {
     if (this.moveRef !== null || this.pendingMove || this.throwRef !== null) return true;
-    if (this.runDeferredDisplayContainmentCheck()) return true;
-    if (this.displayReturnReason) {
+    if (!this.isGroupingMarked() && this.runDeferredDisplayContainmentCheck()) return true;
+    if (!this.isGroupingMarked() && this.displayReturnReason) {
       const started = this.startDisplayContainmentMove();
       if (!started) return false;
       if (this.pendingMove && this.headlessHidden) this.startHeadlessMoveFromPending();
@@ -652,25 +687,28 @@ Object.assign(PetSprite.prototype, {
     const distScale = this.size / S.PET_REF_WIDTH;
     const cx = this.pos.x + this.halfW;
     const cy = this.pos.y + this.halfH;
-    // 落点按显示器判定：默认走并集（能骑缝跨屏，但走不进外接矩形里的空洞）。confineToScreen 开启时
-    // 只按宠物现在所在那块屏判定，屏缝与空洞一样当墙、越界那一步直接取消。抛掷是逐帧物理边界，
-    // 漫游是一次性落点规划、没有反弹语义；宠物落在空洞里时 resolveRect 取最近那块屏，仍走得动。
-    const wanderArea = this.confineToScreen ? S.resolveRect(AREAS, cx, cy) : null;
+    const groupingMarked = this.isGroupingMarked();
     const currentVerticalSign = this.facingY === 'down' ? 1 : -1;
     const verticalSign = currentVerticalSign;
     const yielding =
-      this.needsRelocation && !this.pet.desktopFixedEnabled && !this.isWorkingBusy() && !preferredName && !verticalOnly;
-    const groupEligible =
-      this.confineToScreen !== true &&
-      this.pet.groupingEnabled === true &&
-      this.pet.desktopFixedEnabled !== true &&
-      this.pet.desktopHorizontalOnly !== true &&
+      this.needsRelocation &&
+      !groupingMarked &&
+      !this.pet.desktopFixedEnabled &&
+      !this.isWorkingBusy() &&
       !preferredName &&
-      !verticalOnly &&
-      !yielding &&
-      (this.moveTargets || []).filter(
-        (target) => target.groupEligible !== false && !target.suspended && !target.sleeping,
-      ).length > 1;
+      !verticalOnly;
+    const groupingPolicy = this.groupingMovePolicy({
+      cx,
+      cy,
+      groupingMarked,
+      yielding,
+      preferredName,
+      verticalOnly,
+    });
+    const { groupEligible, wanderArea } = groupingPolicy;
+    // 落点按显示器判定：默认走并集（能骑缝跨屏，但走不进外接矩形里的空洞）。confineToScreen 开启时
+    // 只按宠物现在所在那块屏判定，屏缝与空洞一样当墙、越界那一步直接取消。抛掷是逐帧物理边界，
+    // 漫游是一次性落点规划、没有反弹语义；宠物落在空洞里时 resolveRect 取最近那块屏，仍走得动。
     const headings = yielding
       ? [
           { dir: currentDir, verticalSign: currentVerticalSign },
@@ -682,17 +720,13 @@ Object.assign(PetSprite.prototype, {
               ]
             : []),
         ]
-      : groupEligible
-        ? S.groupingHeadings(this.facing, this.facingY).map((heading) => ({
-            dir: heading.facing === 'right' ? 1 : -1,
-            verticalSign: heading.facingY === 'down' ? 1 : -1,
-          }))
+      : groupingPolicy.headings
+        ? groupingPolicy.headings
         : [{ dir, verticalSign }];
     let routed = null;
     const groupCandidates = [];
     const artworkMetrics = groupEligible ? this.captureArtworkMetrics() : null;
-    let bestClearance = -Infinity;
-    let bestHeadingChanges = Infinity;
+    let bestCandidateScore = null;
     for (const heading of headings)
       for (let i = 0; i < (yielding ? 16 : groupEligible ? 32 : 1); i++) {
         const distance = S.randomBetween(mp.minDist * distScale, mp.maxDist * distScale);
@@ -719,6 +753,7 @@ Object.assign(PetSprite.prototype, {
         if (!candidate) continue;
         if (groupEligible) {
           const point = { x: candidate.plan.targetRatio * W, y: candidate.plan.targetYRatio * H, size: this.size };
+          if (!this.isGroupingMigrationCandidate(point, groupingPolicy)) continue;
           groupCandidates.push({
             value: candidate,
             point: { ...point, artRect: this.artworkRectLocalAt(point, artworkMetrics) },
@@ -731,104 +766,13 @@ Object.assign(PetSprite.prototype, {
         const headingChanges =
           Number(candidate.dir !== currentDir) +
           Number(candidate.verticalDir !== null && candidate.verticalDir !== currentVerticalSign);
-        const safe = clearance >= 0;
-        const bestSafe = bestClearance >= 0;
-        const prefer =
-          !routed ||
-          (safe && !bestSafe) ||
-          (safe === bestSafe && safe && headingChanges < bestHeadingChanges) ||
-          (safe === bestSafe && (!safe || headingChanges === bestHeadingChanges) && clearance > bestClearance);
-        if (prefer) {
+        const candidateScore = { clearance, headingChanges };
+        if (S.prefersMoveCandidate(candidateScore, bestCandidateScore)) {
           routed = candidate;
-          bestClearance = clearance;
-          bestHeadingChanges = headingChanges;
+          bestCandidateScore = candidateScore;
         }
       }
-    if (groupCandidates.length > 0) {
-      const allPeers = (this.moveTargets || []).map((target) => ({
-        x: toLocal(target.x) - VIEW.x,
-        y: toLocal(target.y) - VIEW.y,
-        size: toLocal(target.size),
-        eligible: target.groupEligible,
-        suspended: target.suspended,
-        sleeping: target.sleeping,
-        working: target.working,
-        artRect: target.artRect
-          ? {
-              x: toLocal(target.artRect.x) - VIEW.x,
-              y: toLocal(target.artRect.y) - VIEW.y,
-              width: toLocal(target.artRect.width),
-              height: toLocal(target.artRect.height),
-            }
-          : undefined,
-      }));
-      const overrideX =
-        this.groupCenterOverride && Number.isFinite(this.groupCenterOverride.x)
-          ? toLocal(this.groupCenterOverride.x) - VIEW.x
-          : NaN;
-      const overrideY =
-        this.groupCenterOverride && Number.isFinite(this.groupCenterOverride.y)
-          ? toLocal(this.groupCenterOverride.y) - VIEW.y
-          : NaN;
-      const fixedPoint = this.pet.groupingFixedCenterEnabled === true ? this.pet.groupingFixedCenter : undefined;
-      const fixedX = fixedPoint && Number.isFinite(fixedPoint.x) ? fixedPoint.x * VIEW.w : NaN;
-      const fixedY = fixedPoint && Number.isFinite(fixedPoint.y) ? fixedPoint.y * VIEW.h : NaN;
-      const groupingRuntime = this.confineToScreen ? undefined : this.pet.groupingRuntime?.desktop;
-      const topology = S.groupingTopologySignature(AREAS);
-      const storedCenterCandidate =
-        groupingRuntime?.center && groupingRuntime.topology === topology
-          ? { x: groupingRuntime.center.x * VIEW.w, y: groupingRuntime.center.y * VIEW.h }
-          : null;
-      const bounds = (wanderArea ? [wanderArea] : AREAS).map((area) => ({
-        x: area.x,
-        y: area.y,
-        width: area.width,
-        height: area.height,
-      }));
-      const storedCenter =
-        storedCenterCandidate &&
-        bounds.some((area) => S.groupCenterWithinArea(storedCenterCandidate, area)) &&
-        S.groupCenterWithinArea(storedCenterCandidate, wanderArea)
-          ? storedCenterCandidate
-          : null;
-      const center = S.resolveGroupCenter({
-        override: this.groupCenterOverride
-          ? { x: overrideX, y: overrideY, expiresAt: this.groupCenterOverride.expiresAt }
-          : null,
-        fixedCenter: Number.isFinite(fixedX) && Number.isFinite(fixedY) ? { x: fixedX, y: fixedY } : null,
-        storedCenter,
-        peers: allPeers,
-        bounds,
-        wanderArea,
-        now: groupingRuntime && !storedCenter ? groupingRuntime.generationAt : Date.now(),
-        intervalSec: this.pet.groupingCenterIntervalSec,
-        size: this.size,
-      });
-      if (
-        center &&
-        groupingRuntime &&
-        !storedCenter &&
-        !fixedPoint &&
-        !(this.groupCenterOverride && this.groupCenterOverride.expiresAt > Date.now())
-      ) {
-        const reportUrl = BASE + '/grouping-center/report';
-        const reportBody = {
-          surface: 'desktop',
-          center: { x: center.x / VIEW.w, y: center.y / VIEW.h },
-          topology,
-          generation: groupingRuntime.generation,
-        };
-        S.postAction(reportUrl, reportBody).then((ok) => {
-          if (!ok) console.warn('[dsh-pet] 聚集中心回报未送达 pet=' + this.pet.id);
-        });
-      }
-      const peers = allPeers.filter((_entry, index) => this.moveTargets[index]?.petId !== this.pet.id);
-      const safeGroupCandidates = groupCandidates.filter(
-        ({ point }) => !this.endpointOverlapsProtected(point.x / W, point.y / H),
-      );
-      const candidatesForGroup = safeGroupCandidates.length > 0 ? safeGroupCandidates : groupCandidates;
-      routed = center ? S.chooseBalancedGroupCandidate(candidatesForGroup, peers, center) || null : null;
-    }
+    if (groupCandidates.length > 0) routed = this.selectGroupingRoute(groupCandidates, wanderArea);
     if (!routed) return false;
     const { plan, dir: finalDir, turnRequired, verticalDir, verticalTurnRequired } = routed;
     this.pendingMove = {

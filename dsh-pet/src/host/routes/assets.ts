@@ -14,8 +14,10 @@ import { existsSync } from 'node:fs';
 import type { PetRouteDeps, RouteInput } from './types.ts';
 import type { RouteResult } from '../http.ts';
 
+type AssetRouteDeps = Pick<PetRouteDeps, 'assetRootFor' | 'memeDirsFor' | 'petConfigDir' | 'userRoot' | 'userRootFor'>;
+
 /** 静态素材领域：未命中返回 undefined，命中返回应答。 */
-export async function handleAssetsRoutes(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
+export async function handleAssetsRoutes(deps: AssetRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
   const { assetRootFor, memeDirsFor, petConfigDir, userRoot, userRootFor } = deps;
   const { rest, url } = input;
 

@@ -8,7 +8,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { mainPetsOf, petKinds } from './use-pet-list.ts';
+import { mainPetsOf, petKinds } from './pet-list-model.ts';
 import type { Pet } from '../../shared/types.ts';
 
 /** 一只最小实例；`assetRoot` 省略时模拟「没打标的实例」。 */

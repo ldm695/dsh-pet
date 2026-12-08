@@ -9,7 +9,8 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { readConfigEntries, readMainConfig } from './read.ts';
+import { readConfigEntries } from './entries.ts';
+import { readMainConfig } from './read.ts';
 import { DEFAULT_PHYSICS } from '../../../shared/physics.ts';
 import { DEFAULT_FONT } from '../../../shared/fonts.ts';
 

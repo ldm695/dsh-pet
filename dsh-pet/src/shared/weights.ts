@@ -3,6 +3,7 @@
  * 浏览器设置页与独立模式设置页共用同一份规则，避免两边各算一遍。
  * @module dsh-pet/src/shared/weights
  */
+import { isFiniteNonNegativeNumber } from './numeric-validation.ts';
 import type { Weights } from './types.ts';
 
 /** 三个可编辑的权重字段；随机动作是余量，不单独存配置。 */
@@ -65,6 +66,6 @@ export function parseWeights(raw: unknown): Weights | undefined {
   const idle = Number(record.idle);
   const turn = Number(record.turn);
   const move = Number(record.move);
-  if ([idle, turn, move].some((value) => !Number.isFinite(value) || value < 0)) return undefined;
+  if ([idle, turn, move].some((value) => !isFiniteNonNegativeNumber(value))) return undefined;
   return { idle, turn, move };
 }

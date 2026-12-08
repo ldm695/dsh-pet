@@ -20,6 +20,7 @@ const host =
   readSource('./plugin/desktop-helper.ts') +
   '\n' +
   readSource('./plugin/desktop/spawn.ts');
+const helperEnvironment = readSource('./plugin/desktop/helper-environment.ts');
 /** 主进程源码：main.js 是装配根，行为散在 main/ 下的模块里，守卫要读全份。 */
 const mainSource = (dir: string): string =>
   [
@@ -74,9 +75,10 @@ describe('装配接线：活动控制端 → Helper 与渲染端', () => {
     );
     assert.ok(
       /openTarget: surface,/.test(host) &&
-        /DSH_PET_OPEN_TARGET: surface === 'standalone' \? 'standalone' : resolveOpenTarget\(siteUrl, isDesktopHost\(\)\)/.test(
+        /openTarget: surface === 'standalone' \? 'standalone' : resolveOpenTarget\(siteUrl, isDesktopHost\(\)\)/.test(
           host,
-        ),
+        ) &&
+        /DSH_PET_OPEN_TARGET: input\.openTarget/.test(helperEnvironment),
       '初始 Helper 形态必须与控制端登记一致',
     );
   });

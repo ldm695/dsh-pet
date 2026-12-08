@@ -4,8 +4,13 @@
  * 纯函数：只看传入的值，返回第一个不合格项的文案键，顺序即提示优先级。
  * @module dsh-pet/src/client/settings/config/validate-form
  */
-import { FONT_PRESETS, FONT_SIZE_MAX, FONT_SIZE_MIN } from '../../../shared/fonts.ts';
+import { fontFamilyAndSizeValid } from '../../../shared/fonts.ts';
+import { isModelSelectionValid } from '../../../shared/model-selection.ts';
+import { isFiniteNonNegativeNumber } from '../../../shared/numeric-validation.ts';
+import { arePetPositionOffsetsValid, isPetSizeValid } from '../../../shared/pet-config-validation.ts';
 import { isValidSizePercent } from '../../../shared/pet-size.ts';
+import { physicsNumericFieldsValid } from '../../../shared/physics/validation.ts';
+import { MAX_TIMER_PERIOD_SEC } from '../../../shared/timer-period.ts';
 import type { FontConfig, ModelSelection, Pet, PhysicsParams } from '../../../shared/types.ts';
 
 /** 校验失败时返回的文案键。 */
@@ -31,35 +36,17 @@ export interface FormValues {
 }
 
 /** 一处「服务商 + 模型」是否合法：要么都留空（跟随当前对话），要么都非空。 */
-export const modelPairValid = (model: ModelSelection): boolean =>
-  (model.provider.trim() === '') === (model.model.trim() === '');
+export const modelPairValid = (model: ModelSelection): boolean => isModelSelectionValid(model);
 
 /** 宠物：宽度必须为正数、百分比缺省或是不小于 1 的数字、两个偏移必须是有限数（负数合法，宠物可以压出屏外）。 */
 const petValid = (pet: Pet): boolean =>
-  Number.isFinite(pet.size) &&
-  pet.size > 0 &&
+  isPetSizeValid(pet.size) &&
   (pet.sizePercent === undefined || isValidSizePercent(pet.sizePercent)) &&
-  Number.isFinite(pet.position.marginX) &&
-  Number.isFinite(pet.position.marginY);
-
-/** 物理参数：与宿主 `physicsValid` 同名规则，客户端只覆盖数值字段（布尔项由宿主兜底）。 */
-const physicsValid = (physics: PhysicsParams): boolean =>
-  Number.isFinite(physics.gravity) &&
-  physics.gravity >= 0 &&
-  Number.isFinite(physics.restitution) &&
-  physics.restitution >= 0 &&
-  physics.restitution <= 1 &&
-  Number.isFinite(physics.groundFriction) &&
-  physics.groundFriction >= 0 &&
-  Number.isFinite(physics.throwPower) &&
-  physics.throwPower > 0;
+  arePetPositionOffsetsValid(pet.position.marginX, pet.position.marginY);
 
 /** 字体：种类必须在预设白名单内，字号在闭区间内。 */
 const fontValid = (font: FontConfig): boolean =>
-  FONT_PRESETS.some((preset) => preset.id === font.family) &&
-  Number.isFinite(font.size) &&
-  font.size >= FONT_SIZE_MIN &&
-  font.size <= FONT_SIZE_MAX &&
+  fontFamilyAndSizeValid(font) &&
   typeof font.applyToSettingsPage === 'boolean' &&
   typeof font.applyToContextMenu === 'boolean';
 
@@ -71,15 +58,17 @@ const fontValid = (font: FontConfig): boolean =>
  */
 export function validateForm(values: FormValues): InvalidKey | null {
   if (!values.pets.every(petValid)) return 'invalid';
-  if (!physicsValid(values.physics)) return 'invalidPhysics';
+  if (!physicsNumericFieldsValid(values.physics)) return 'invalidPhysics';
   // 只填一半（选了服务商没选模型，或反之）非法。
   if (!modelPairValid(values.whisperModel) || !modelPairValid(values.chatModel)) return 'invalidModel';
-  if (!Number.isFinite(values.chatMemory) || values.chatMemory < 0) return 'invalidChatMemory';
+  if (!isFiniteNonNegativeNumber(values.chatMemory)) return 'invalidChatMemory';
   // 0 = 不限制，合法。
-  if (!Number.isFinite(values.chatImageLimit) || values.chatImageLimit < 0) return 'invalidChatImageLimit';
+  if (!isFiniteNonNegativeNumber(values.chatImageLimit)) return 'invalidChatImageLimit';
   if (
     values.whisperPeriodSec !== undefined &&
-    (!Number.isFinite(values.whisperPeriodSec) || values.whisperPeriodSec < 1 || values.whisperPeriodSec > 2_147_483)
+    (!Number.isFinite(values.whisperPeriodSec) ||
+      values.whisperPeriodSec < 1 ||
+      values.whisperPeriodSec > MAX_TIMER_PERIOD_SEC)
   ) {
     return 'invalidWhisperPeriod';
   }

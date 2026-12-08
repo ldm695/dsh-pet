@@ -25,15 +25,11 @@ describe('固定宠物不参与 Fork 移动算法', () => {
     const browser = readSource('../client/pet/card/motion.ts');
     const desktop = readSource('../../runtime/electron-helper/sprite/move-targets.js');
     assert.ok(
-      /groupEligible:\s*cfgRef\.current\.webHorizontalOnly\s*!==\s*true\s*&&\s*cfgRef\.current\.webFixedEnabled\s*!==\s*true/.test(
-        browser,
-      ),
+      /groupEligible:\s*isGroupingMovementAllowed\(cfgRef\.current,\s*'web'\)/.test(browser),
       '浏览器端 groupEligible 必须排除 webFixedEnabled',
     );
     assert.ok(
-      /groupEligible:\s*(?:this\.confineToScreen\s*!==\s*true\s*&&\s*)?this\.pet\.desktopHorizontalOnly\s*!==\s*true\s*&&\s*this\.pet\.desktopFixedEnabled\s*!==\s*true/.test(
-        desktop,
-      ),
+      /groupEligible:\s*S\.isGroupingMovementAllowed\(this\.pet,\s*'desktop'\)/.test(desktop),
       'Electron 端 groupEligible 必须排除 desktopFixedEnabled',
     );
   });

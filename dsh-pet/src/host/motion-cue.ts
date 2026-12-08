@@ -8,18 +8,15 @@
  * @module dsh-pet/src/host/motion-cue
  */
 
-import { flattenPetList } from './config.ts';
+import { resolveRequestedPet, type RequestedPetFailure } from './requested-pet.ts';
+import type { PositionMode } from '../shared/state.ts';
+
+export type { PositionMode };
 
 /** 受理失败的分类（路由原样透出给调用方，与 ./anim 同一套词汇）。 */
-export type MotionFailure = 'bad-request' | 'pet-required' | 'unknown-pet';
+export type MotionFailure = 'bad-request' | RequestedPetFailure;
 
-/**
- * 位置指令的运动模式（三选一）。
- * 与 shared/state.ts 的同名联合体是两份（宿主不 import src/shared），改动时两边要一起改。
- */
-export type PositionMode = 'instant' | 'spring' | 'line';
-
-/** 合法模式集合：校验与错误信息共用一份。 */
+/** 合法模式集合：与共享位置指令联合体对应，用于拒绝未知请求值。 */
 export const POSITION_MODES: readonly PositionMode[] = ['instant', 'spring', 'line'];
 
 /** 位置决策结论：通过则给出最终要写进 S 的内容（`duration` 为 `null` = 该模式不用时间）。 */
@@ -45,18 +42,6 @@ const positionMode = (v: unknown): PositionMode | null =>
  * 目标宠物解析（与 ./anim、./broadcast 同一口径）：`?pet=` 必填且必须真实存在。
  * 两种失败分开报：没给 → `pet-required`；给了但配置里没有 → `unknown-pet`。
  */
-function resolvePet(
-  cfg: Record<string, Record<string, unknown>>,
-  requested: string,
-): { ok: true; petId: string } | { ok: false; reason: MotionFailure; message: string } {
-  const petId = String(requested ?? '').trim();
-  if (!petId) return { ok: false, reason: 'pet-required', message: 'pet 必填：要指定操作哪只桌宠' };
-  if (!flattenPetList(cfg).some((p) => String(p.id) === petId)) {
-    return { ok: false, reason: 'unknown-pet', message: '没有这只桌宠：' + petId };
-  }
-  return { ok: true, petId };
-}
-
 /**
  * 把外部给的位置请求核对成一个结论。
  *
@@ -97,7 +82,7 @@ export function decidePosition(args: {
     duration = d;
   }
 
-  const pet = resolvePet(args.cfg, args.requested);
+  const pet = resolveRequestedPet(args.cfg, args.requested);
   if (!pet.ok) return pet;
 
   return { ok: true, petId: pet.petId, x: clamp01(x), y: clamp01(y), mode, duration };
@@ -140,7 +125,7 @@ export function decideThrow(args: {
     return { ok: false, reason: 'bad-request', message: 'power 必须是大于 0 的有限数字' };
   }
 
-  const pet = resolvePet(args.cfg, args.requested);
+  const pet = resolveRequestedPet(args.cfg, args.requested);
   if (!pet.ok) return pet;
 
   return { ok: true, petId: pet.petId, angle, power };

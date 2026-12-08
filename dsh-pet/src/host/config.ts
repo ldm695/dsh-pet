@@ -8,11 +8,15 @@
 export { ID_FORBIDDEN, isValidPetId, MAX_PET_ID_LENGTH, PET_DISPLAY_SET } from './config/constants.ts';
 export type { ConfigPaths } from './config/constants.ts';
 export { effectiveUserFile, readJsonc, readUserConfig, userConfigUnparsable } from './config/jsonc.ts';
+export { topFieldValid } from './config/validate.ts';
 export {
+  invalidateConfigCache,
   findPetInstance,
   flattenPetList,
   migrateUserConfig,
   readAllConfig,
   readPetConfigEntry,
 } from './config/read.ts';
-export { removeRoundsByTs, saveUserConfig, sliceMemoryRounds, syncUserConfigFromDefault } from './config/save.ts';
+export { persistGroupingFixedCenter, syncUserConfigFromDefault } from './config/save.ts';
+
+export { saveUserConfig } from './config/save-payload.ts';

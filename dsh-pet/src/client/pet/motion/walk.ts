@@ -9,6 +9,7 @@ import { planMoveAction, type PendingMove } from './move-action.ts';
 import type { BoxPoint } from './geometry.ts';
 import type { GroupingCenterSurfaceState, MovesConfig } from '../../../shared/types.ts';
 import { pointBodyOverlapsProtected, type MoveTargets } from '../../../shared/move-targets.ts';
+import { prefersMoveCandidate } from '../../../shared/move-candidate.ts';
 import {
   DEFAULT_GROUP_CENTER_INTERVAL_SEC,
   chooseBalancedGroupCandidate,
@@ -245,8 +246,7 @@ export function createWalk(deps: WalkDeps): Walk {
       !yielding &&
       manager !== undefined &&
       targetEntries.filter((entry) => entry.groupEligible !== false && !entry.suspended && !entry.sleeping).length > 1;
-    let bestClearance = -Infinity;
-    let bestHeadingChanges = Infinity;
+    let bestCandidateScore: { clearance: number; headingChanges: number } | null = null;
     const facing = deps.facing();
     const facingY = deps.facingY?.() ?? 'down';
     const oppositeFacing: 'left' | 'right' = facing === 'left' ? 'right' : 'left';
@@ -297,17 +297,10 @@ export function createWalk(deps: WalkDeps): Walk {
           Number(
             candidate.pending.verticalDir !== null && candidate.pending.verticalDir !== (facingY === 'down' ? 1 : -1),
           );
-        const safe = clearance >= 0;
-        const bestSafe = bestClearance >= 0;
-        const prefer =
-          !action ||
-          (safe && !bestSafe) ||
-          (safe === bestSafe && safe && headingChanges < bestHeadingChanges) ||
-          (safe === bestSafe && (!safe || headingChanges === bestHeadingChanges) && clearance > bestClearance);
-        if (prefer) {
+        const candidateScore = { clearance, headingChanges };
+        if (prefersMoveCandidate(candidateScore, bestCandidateScore)) {
           action = candidate;
-          bestClearance = clearance;
-          bestHeadingChanges = headingChanges;
+          bestCandidateScore = candidateScore;
         }
       }
     if (groupCandidates.length > 0 && manager) {

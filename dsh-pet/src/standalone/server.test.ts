@@ -411,7 +411,7 @@ describe('HTTP boundary protects every route and settings', () => {
       assert.equal((await fetch(base + '/standalone-ai/test', { headers })).status, 405);
       const testRes = await fetch(base + '/standalone-ai/test', { method: 'POST', headers, body: '{}' });
       assert.equal(testRes.status, 200);
-      assert.deepEqual(await testRes.json(), { ok: true, message: '连接成功', reply: 'pong' });
+      assert.deepEqual(await testRes.json(), { ok: true, message: '连接成功', reply: 'pong', ready: false });
       assert.equal((await fetch(base + '/standalone-ai/models')).status, 403);
       assert.equal((await fetch(base + '/standalone-ai/models', { headers })).status, 405);
       const modelsRes = await fetch(base + '/standalone-ai/models', {
@@ -421,7 +421,11 @@ describe('HTTP boundary protects every route and settings', () => {
       });
       assert.equal(modelsRes.status, 200);
       // 回显草稿地址：证明表单里还没保存的地址被原样转给了发现逻辑。
-      assert.deepEqual(await modelsRes.json(), { ok: true, models: [{ id: 'https://draft.test/v1', name: 'M1' }] });
+      assert.deepEqual(await modelsRes.json(), {
+        ok: true,
+        models: [{ id: 'https://draft.test/v1', name: 'M1' }],
+        ready: false,
+      });
       assert.equal((await fetch(base + '/standalone-ai/balance')).status, 403);
       assert.equal((await fetch(base + '/standalone-ai/balance', { headers })).status, 405);
       const balanceRes = await fetch(base + '/standalone-ai/balance', { method: 'POST', headers });

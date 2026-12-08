@@ -1,5 +1,5 @@
 /**
- * 构建期初始化：DOM 骨架、事件绑定、各面板与驱动的初值、跨窗碰撞订阅。
+ * 构建期初始化：运动与面板初值、DOM 骨架。
  *
  * 只由 constructor 调用一次；运行期的行为在 sprite-playback / sprite-motion / sprite-input。
  * PetSprite 由 sprite.js 定义，本文件只往原型上挂方法，必须在其后加载。
@@ -8,27 +8,6 @@
 'use strict';
 
 Object.assign(PetSprite.prototype, {
-  initPlayback(pet) {
-    // 动画池与权重由拍平层按条目注入（renderer 的 S.flattenConfigPets），条目缺 animations 就是配置不全：
-    // 明确报错交给 boot 的红条与 5s 重试，绝不回落到没有定义的全局（那只会变成一句 ReferenceError）。
-    if (!pet.animations) throw new Error('宠物缺少 animations 段：' + String(pet.id ?? ''));
-    this.animations = pet.animations;
-    this.weights = pet.animationWeights;
-    this.front = 0; // 0 = A, 1 = B
-    this.pending = null;
-    this.gen = 0;
-    this.anim = this.animations.idle[0] ?? '';
-    this._frontAnim = '';
-    this.once = true;
-    // 播放回执：当前正在播的第三方点播编号（null = 自播动画，不上报）。单独一个字段是因为
-    // 动画名分不出「这一段该不该上报」——菜单点播与第三方 /anim 可以播同名动画。
-    this.playback = null;
-    // 朝向走 accessor：赋值即标记实况脏。初始化阶段直接写 `_facing`，避免其它字段就绪前触发上报。
-    this._facing = pet.runtimeMemory?.pose?.facing === 'right' ? 'right' : 'left';
-    this._facingY = pet.runtimeMemory?.pose?.facingY === 'up' ? 'up' : 'down';
-    this.poseTimer = null; // 实况上报的节流定时器（见 markPoseDirty）
-  },
-
   /** 拖拽 / 抛掷 / 移动 / 挤压的帧句柄与状态；stop 之前这些只有一份。 */
   initMotion() {
     // 交互/移动
@@ -68,6 +47,7 @@ Object.assign(PetSprite.prototype, {
     this.displayReturnWakePending = false;
     this.moveTargets = [];
     this.groupCenterOverride = null;
+    this.groupingGatherUnsubscribe = window.petBridge?.onGroupingGather?.((payload) => this.gatherToPoint(payload));
     this.needsRelocation = false;
     this.needsMoveImmediately = false;
     this.moveTargetId = null;
@@ -264,131 +244,5 @@ Object.assign(PetSprite.prototype, {
     rootEl.appendChild(this.el);
     if (CONFIG.stageMode) rootEl.appendChild(this.tip);
     if (!this._skipInitialPosition) this.position();
-  },
-
-  /** 绑定指针、窗口与碰撞广播；一次性 AbortController 在 dispose 里统一取消。 */
-  bindEvents() {
-    // 事件（与浏览器同一套：pointerdown/move、click、window pointerup/cancel）
-    const ac = new AbortController();
-    this.ac = ac;
-    if (!CONFIG.stageMode) {
-      // 级联菜单新增面板、聊天输入增长都可能在鼠标停住时发生，不能只等下一次 mousemove。
-      this.inputRegionResize = new ResizeObserver(() => this.syncInputRegions());
-      this.inputRegionElements = new Set();
-      this.inputRegionMutation = new MutationObserver(() => this.syncInputRegions());
-      this.inputRegionMutation.observe(document.body, { childList: true, subtree: true });
-    }
-    this.hit.addEventListener('pointerdown', (e) => this.onPointerDown(e), { signal: ac.signal });
-    this.hit.addEventListener('pointermove', (e) => this.onPointerMove(e), { signal: ac.signal });
-    this.hit.addEventListener('click', (e) => this.onClick(e), { signal: ac.signal });
-    this.hit.addEventListener(
-      'contextmenu',
-      (e) => {
-        void this.onContextMenu(e).catch((error) => {
-          console.warn(
-            '[dsh-pet] context menu failed to open:',
-            error && error.message ? error.message : String(error),
-          );
-        });
-      },
-      { signal: ac.signal },
-    );
-    window.addEventListener('pointerup', (e) => this.onPointerUp(e), { signal: ac.signal });
-    window.addEventListener('pointercancel', (e) => this.onPointerUp(e), { signal: ac.signal });
-    this.hit.addEventListener('lostpointercapture', (e) => this.onPointerUp(e), { signal: ac.signal });
-    // 拖一张图到宠物身上：直接开对话并挂成待发送图（浏览器端同一套判据）
-    this.hit.addEventListener('dragover', (e) => this.onDragOverImage(e), { signal: ac.signal });
-    this.hit.addEventListener('drop', (e) => this.onDropImage(e), { signal: ac.signal });
-    // 悬停时按键：L 开对话、按住 M 说话、D 开关待办、S 截图、Z 切换睡/醒。
-    // 窗口未被聚焦时收不到按键（透明窗用 showInactive 显示，不抢焦点）
-    window.addEventListener('keydown', (e) => this.onHotkey(e), { signal: ac.signal });
-    // 悬停时粘贴：剪贴板里有图就直接开对话（或塞进已经开着的对话）
-    window.addEventListener('paste', (e) => this.onPasteImage(e), { signal: ac.signal });
-    // 按住说话靠 keyup 收尾：这条必须在按住期间一直有效，与 keydown 同一生命周期
-    window.addEventListener('keyup', (e) => this.onHotkeyUp(e), { signal: ac.signal });
-    // 文本输入拿到焦点时补一次系统键盘焦点：X11/KWin 不会因为 DOM 聚焦就把键盘焦点给窗口，
-    // 不补的话光标在闪、按键却落到上一个窗口。判据复用 shared 的 isTypingTarget，
-    // 对话弹窗与待办面板都是窗口内 DOM，一处委托全覆盖。
-    document.addEventListener(
-      'focusin',
-      (e) => {
-        if (S.isTypingTarget(e.target) && window.petBridge && window.petBridge.requestKeyboardFocus) {
-          window.petBridge.requestKeyboardFocus();
-        }
-      },
-      { signal: ac.signal },
-    );
-    if (!CONFIG.stageMode) {
-      // 点击穿透：窗口默认整窗穿透，光标进出身体命中区时翻转可交互；穿透期间 mousemove 由主进程
-      // 转发进来（forward:true），mouseleave 保证光标离开窗口立即恢复穿透。
-      window.addEventListener('mousemove', (e) => this.onMouseMove(e), { signal: ac.signal });
-      window.addEventListener(
-        'blur',
-        () => {
-          // 切到其它应用后旧菜单不该继续占着透明窗口；丢失松手时也释放拖拽。
-          this.closeMenu();
-          // 切走时松手收不到 keyup：不在这里收尾，录音会一直开到 24 秒上限
-          this.hearHold.release();
-          if (this.dragState.active) this.onPointerUp();
-          if (!this.chatOpen && !this.todoOpen) this.setInteractive(false);
-        },
-        { signal: ac.signal },
-      );
-      window.addEventListener(
-        'mouseleave',
-        () => {
-          // 光标离开窗口：菜单若开着立刻收起（窗口内 DOM，离开即不可达），再恢复穿透。
-          // 拖拽中与对话弹窗开着都不恢复：前者会绕过 busy 并丢失 pointerup，后者要留光标回来点输入框。
-          this.closeMenu();
-          if (!this.chatOpen && !this.todoOpen && !this.dragState.active) this.setInteractive(false);
-        },
-        { signal: ac.signal },
-      );
-
-      // 主进程兜底：宠物自己走开、或窗口被别的窗口接走时页面收不到 mousemove，提示会一直亮着；
-      // 主进程按光标轮询判定「刚离开身体」后通知这里收起（setTip 幂等，与 mousemove 判定不冲突）。
-      if (window.petBridge && typeof window.petBridge.onPointerLeft === 'function') {
-        window.petBridge.onPointerLeft(() => this.setTip(false));
-      }
-    }
-
-    this.subscribeCollision();
-  },
-
-  /**
-   * 宠物间碰撞（跨窗 broker）：订阅其它宠物状态广播 + 「被撞」事件 → onDeskHit。
-   * 退订由窗口销毁自然回收（webContents 销毁后 ipc 事件不再派发），无需显式取消。
-   */
-  subscribeCollision() {
-    this.others = {}; // petId -> {x,y,vx,vy,size,bottomPad}（其它宠物的最新状态，来自主进程广播）
-    this.throwState = null; // 飞行中的实时状态（被撞查询 / 其它窗碰撞检测时上报用）
-    this.pressScoreFired = false; // 按下瞬间已触发过积分（pointerdown 即触发；click 据此不重复弹，同浏览器）
-    if (window.petBridge && window.petBridge.onFlightStates) {
-      this.flightStatesUnsubscribe = window.petBridge.onFlightStates((states) => {
-        if (this.disposed || !states || typeof states !== 'object') return;
-        const next = {};
-        for (const pid of Object.keys(states)) {
-          if (pid === this.pet.id) continue; // 排除自己
-          const s = states[pid];
-          next[pid] = {
-            // 碰撞 broker 协议单位是物理像素：÷scale 进本窗口 CSS 系
-            x: toLocal(Number(s && s.x) || 0),
-            y: toLocal(Number(s && s.y) || 0),
-            vx: toLocal(Number(s && s.vx) || 0),
-            vy: toLocal(Number(s && s.vy) || 0),
-            size: toLocal(Number(s && s.size) || 0),
-            bottomPad: toLocal(Number(s && s.bottomPad) || 0),
-          };
-        }
-        this.others = next;
-      });
-      this.petHitUnsubscribe = window.petBridge.onPetHit((payload) => {
-        if (this.disposed) return;
-        if (payload && typeof payload.targetId === 'string' && payload.targetId !== this.pet.id) return;
-        const vx = Number(payload && payload.vx);
-        const vy = Number(payload && payload.vy);
-        if (Number.isFinite(vx) && Number.isFinite(vy)) this.onDeskHit(toLocal(vx), toLocal(vy));
-      });
-    }
   },
 });

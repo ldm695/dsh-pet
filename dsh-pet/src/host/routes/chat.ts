@@ -5,18 +5,34 @@
  * 依赖（PetRouteDeps）显式传入，模块内不读全局、不建状态。
  * @module dsh-pet/src/host/routes/chat
  */
-import { readAllConfig, sliceMemoryRounds } from '../config.ts';
+import { readAllConfig } from '../config.ts';
+import { sliceMemoryRounds } from '../chat-memory-history.ts';
 import { parseImageAttachment, type PetImageRef, type PetImageSink } from '../image-attachment.ts';
 import type { PetRouteDeps, RouteInput } from './types.ts';
 import type { RouteResult } from '../http.ts';
 import { failResult, invalidJson, methodNotAllowed, okResult } from './result.ts';
+
+type ChatRouteDeps = Pick<
+  PetRouteDeps,
+  | 'chatWithPet'
+  | 'configPaths'
+  | 'deleteHistory'
+  | 'deleteOrphans'
+  | 'log'
+  | 'memoryPath'
+  | 'memoryRounds'
+  | 'optionalService'
+  | 'orphanHistory'
+  | 'readMemory'
+  | 'requirePet'
+>;
 
 /** 图片准入结论；`ref` 缺省表示这次请求没带图。 */
 type ImageAdmission =
   { readonly ok: true; readonly ref?: PetImageRef } | { readonly ok: false; readonly res: RouteResult };
 
 /** 对话领域：未命中返回 undefined，命中返回应答。 */
-export async function handleChatRoutes(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
+export async function handleChatRoutes(deps: ChatRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
   const { configPaths, log, memoryPath, memoryRounds, readMemory, requirePet } = deps;
   const { body, method, rest, url } = input;
 
@@ -116,7 +132,7 @@ function parseTsList(raws: readonly string[]): number[] | null {
  * @param body - 请求体原文；不是合法 JSON 时回 400。
  * @returns 与加入图片前同形的应答：成功只带 `text`（配图时另有 `image`）。
  */
-async function postChat(deps: PetRouteDeps, petId: string, body: string | undefined): Promise<RouteResult> {
+async function postChat(deps: ChatRouteDeps, petId: string, body: string | undefined): Promise<RouteResult> {
   let parsed: Record<string, unknown>;
   try {
     parsed = (JSON.parse(body ?? 'null') as Record<string, unknown> | null) ?? {};
@@ -139,7 +155,7 @@ async function postChat(deps: PetRouteDeps, petId: string, body: string | undefi
  * @param raw - 请求体里的 `attachment` 原始值；`undefined` 表示没传图。
  * @returns 已落盘的图片引用，或可直接返回的失败应答。
  */
-async function admitImage(deps: PetRouteDeps, raw: unknown): Promise<ImageAdmission> {
+async function admitImage(deps: ChatRouteDeps, raw: unknown): Promise<ImageAdmission> {
   if (raw === undefined) return { ok: true };
   const parsed = parseImageAttachment(raw);
   if (!parsed.ok) return { ok: false, res: failResult('bad-request', parsed.message) };

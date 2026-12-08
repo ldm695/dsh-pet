@@ -5,9 +5,7 @@
  * @module dsh-pet/src/client/pet/card/animation
  */
 import { createOwnAnimation, type OwnAnimation, type OwnAnimationDeps } from '../animation/animation.ts';
-import { registerPose } from '../../pose.ts';
-import { registerProgress } from '../../progress.ts';
-import { boxToRatio, centerToBox, clampReachableBox, derivePetMetrics } from '../motion/geometry.ts';
+import { registerPlaybackServices } from './playback-services.ts';
 import type { CardLive } from './live.ts';
 import type { CardStateApi } from './state.ts';
 import type { RuntimePet } from '../types.ts';
@@ -103,55 +101,9 @@ export function createCardAnimation(rt: CardAnimationRuntime) {
     useEffect(() => {
       // 槽对象身份稳定（useRef 一次），字段每渲染就地更新；捕获一份给清理用，避免读 .current。
       const services = live.current;
-      // 视口变化要按新尺寸重算根节点位置，否则改窗口大小后宠物停在旧比例上；
-      // 重算后再压一次可见下限，缩窗把宠物挤到视口外时能自愈。
-      const onResize = () =>
-        card.actions.setCustomPos((prev) => {
-          if (!prev) return prev;
-          // 读 cfgRef 而不是闭包里的 card.state：本效果只注册一次，渲染期快照是初始尺寸。
-          const { size } = cfgRef.current;
-          const { halfW, halfH, bottomPad } = derivePetMetrics(size);
-          const viewport = { width: window.innerWidth, height: window.innerHeight };
-          const half = { w: halfW, h: halfH };
-          const box = centerToBox(prev, viewport, half);
-          // 必须返回新对象：视口变了就得重渲染，返回同一引用 React 会跳过，位置不会重算。
-          return { ...boxToRatio(clampReachableBox(box, viewport, { size, bottomPad }), viewport, half) };
-        });
-      window.addEventListener('resize', onResize);
-      // 把本页这只宠物的实时位置与朝向注册给只读服务 petApi7340（见 ../pose）；
-      // 消费者按需读闭包，拖拽、抛掷中途也能拿到当前值，不是快照。
-      const unregisterPose = registerPose(petId, () => {
-        const center = live.current.center();
-        return {
-          x: center.x / window.innerWidth,
-          y: center.y / window.innerHeight,
-          facing: card.facingRef.current,
-        };
-      });
-      // 播放进度走同一个 Cordis 入口（见 ../progress）；读前台 video，A/B 切换期间读 back 会跳。
-      const unregisterProgress = registerProgress(petId, () => {
-        const el = ownAnim.frontVideo();
-        const playbackId = ownAnim.playingPlayback();
-        const anim = card.animRef.current;
-        if (el === null) {
-          // 首帧还没挂上元素，给可解析的零值，别让调用方拿到 undefined。
-          return { playbackId, anim, currentTime: 0, duration: 0, paused: true, buffering: false };
-        }
-        // duration 在元数据就绪前是 NaN，统一成 0。
-        const duration = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 0;
-        return {
-          playbackId,
-          anim,
-          currentTime: el.currentTime,
-          duration,
-          paused: el.paused,
-          buffering: el.readyState < 3 || el.seeking,
-        };
-      });
+      const unregisterObservers = registerPlaybackServices({ card, cfgRef, live, ownAnim, petId });
       return () => {
-        window.removeEventListener('resize', onResize);
-        unregisterPose(); // 卸载即摘除：静默失效比读到陈旧值安全。
-        unregisterProgress();
+        unregisterObservers();
         ownAnim.dispose(); // 中断在途素材请求并释放 blob，之后本实例不可复用。
         services.stopMove();
         services.drag.stopFollow();

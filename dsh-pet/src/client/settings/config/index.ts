@@ -3,13 +3,9 @@
  * 外部只经这里取用，不深路径引用组内文件——换实现时只改这一处。
  * @module dsh-pet/src/client/settings/config
  */
-export {
-  type ConfigEntry,
-  type MainConfigPatch,
-  type MergedConfig,
-  readConfigEntries,
-  readMainConfig,
-} from './read.ts';
+export { type MainConfigPatch, readMainConfig } from './read.ts';
+export { type ConfigEntry, readConfigEntries } from './entries.ts';
+export type { MergedConfig } from './types.ts';
 export {
   buildSaveBody,
   type ConfigMeta,

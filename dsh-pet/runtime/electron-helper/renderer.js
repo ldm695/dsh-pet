@@ -1,6 +1,7 @@
 /**
  * 桌面 Helper 渲染端入口：配置加载、错误处理、启动装配与素材注入。
- * 依赖链（index.html 顺序加载）：shared-core.js → constants.js → sprite.js → events.js → 本文件。
+ * 依赖链（index.html 顺序加载）：shared-core.js → constants.js → sprite 启动工具 → sprite.js 与扩展 → events.js
+ * → stage-renderer.js / display-clip-mask.js / visibility-transitions.js → 本文件。
  * 配置唯一来源是宿主 /config 的成品聚合（一步 fetch → S.flattenConfigPets 拍平），失败大声报错并每 5s
  * 重试，没有静默兜底。窗口 = 宠物包围盒 + 四周外扩余量，宠物移动由本页逐帧上报给主进程。
  * 不实现宠物行为与系统通知（见 sprite.js）。
@@ -8,7 +9,6 @@
  */
 'use strict';
 
-const fullscreenMotionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
 window.petBridge?.onControlAuthority?.((authority) => {
   const prevRevision = window.__dshPetControlAuthorityRevision;
   window.setControlOpenTarget?.(authority?.openTarget, authority?.epoch);
@@ -16,171 +16,6 @@ window.petBridge?.onControlAuthority?.((authority) => {
     window.__dshPetResetStateSync?.();
   }
 });
-const reportFullscreenMotionPreference = () =>
-  window.petBridge?.setReducedMotionPreference?.(fullscreenMotionPreference.matches);
-reportFullscreenMotionPreference();
-fullscreenMotionPreference.addEventListener?.('change', reportFullscreenMotionPreference);
-let activeFullscreenTransition = null;
-let activeDisplayClipTransition = null;
-let fullscreenHidden = false;
-let muteVoiceWhenHidden = true;
-function finishFullscreenTransition(id) {
-  if (!activeFullscreenTransition || activeFullscreenTransition.id !== id) return;
-  clearTimeout(activeFullscreenTransition.timer);
-  activeFullscreenTransition = null;
-  document.body.classList.remove('dsh-pet-fullscreen-transition');
-  window.petBridge?.completeFullscreenVisibilityTransition?.(id);
-}
-window.petBridge?.onFullscreenVisibilityTransition?.((payload) => {
-  if (!payload || !Number.isSafeInteger(payload.id)) return;
-  if (activeFullscreenTransition) {
-    const previous = activeFullscreenTransition;
-    clearTimeout(previous.timer);
-    activeFullscreenTransition = null;
-    window.petBridge?.completeFullscreenVisibilityTransition?.(previous.id);
-  }
-  const duration = Math.max(0, Number(payload.durationMs) || 0);
-  fullscreenHidden = payload.hidden === true;
-  window.__dshPetFullscreenHidden = fullscreenHidden;
-  window.__dshPetSyncPageVisibility();
-  if (CONFIG.stageMode && fullscreenHidden) {
-    for (const s of [...sprites]) {
-      if (s.pet.muteVoiceWhenHidden !== false) S.stopVoiceForPet(s.pet.id);
-      if (!s.disposed && !s.dragState.active && s.throwRef === null) {
-        s.maybeTransferDisplay();
-      }
-    }
-  }
-  S.setVoiceSuppressed(muteVoiceWhenHidden && fullscreenHidden);
-  document.body.style.setProperty('--dsh-pet-fullscreen-fade-duration', `${duration}ms`);
-  document.body.classList.toggle('dsh-pet-fullscreen-transition', payload.transitioning === true && duration > 0);
-  document.body.classList.toggle('dsh-pet-fullscreen-hidden', payload.hidden === true);
-  const transition = { id: payload.id, timer: null };
-  activeFullscreenTransition = transition;
-  transition.timer = setTimeout(
-    () => finishFullscreenTransition(payload.id),
-    payload.transitioning === true && duration > 0 ? duration + 80 : 0,
-  );
-});
-window.petBridge?.onWindowVisibility?.((payload) => {
-  window.__dshPetWindowHidden = payload?.hidden === true;
-  if (CONFIG.stageMode && window.__dshPetWindowHidden) {
-    window.__dshPetClearAllStageDragGhosts?.();
-  }
-  window.__dshPetSyncPageVisibility();
-});
-let lastDisplayMaskDims = '';
-let lastDisplayMaskRegionsKey = '';
-function setDisplayMaskActive(active) {
-  const root = document.getElementById('root');
-  if (root) root.classList.toggle('dsh-pet-display-masked', active);
-}
-function finishDisplayClipTransition(id) {
-  if (!activeDisplayClipTransition || activeDisplayClipTransition.id !== id) return;
-  const finished = activeDisplayClipTransition;
-  clearTimeout(finished.timer);
-  activeDisplayClipTransition = null;
-  if (finished.hideAfter) {
-    setDisplayMaskActive(false);
-    const cutouts = document.getElementById('dsh-pet-display-cutouts');
-    if (cutouts) {
-      while (cutouts.children.length > 0) cutouts.lastElementChild.remove();
-      cutouts.style.transitionDuration = '0ms';
-      cutouts.style.opacity = '0';
-    }
-    lastDisplayMaskRegionsKey = '';
-  }
-  window.petBridge?.completeDisplayClipTransition?.(id);
-}
-window.petBridge?.onDisplayClipMask?.((payload) => {
-  if (!payload || !Array.isArray(payload.regions)) return;
-  const base = document.getElementById('dsh-pet-display-mask-base');
-  const cutouts = document.getElementById('dsh-pet-display-cutouts');
-  const mask = document.getElementById('dsh-pet-display-mask');
-  if (!base || !cutouts || !mask) return;
-
-  const hasRegions = payload.regions.length > 0;
-  const duration = payload.durationMs === null ? null : Math.max(0, Number(payload.durationMs) || 0);
-  const opacity = payload.opacity === 1 ? '1' : '0';
-  const isFadeOut = opacity === '0' && duration !== null && duration > 0;
-  const shouldMask = hasRegions && (opacity === '1' || isFadeOut || duration === null);
-
-  if (duration !== null && activeDisplayClipTransition && payload.transitionId !== activeDisplayClipTransition.id) {
-    finishDisplayClipTransition(activeDisplayClipTransition.id);
-  }
-
-  if (!shouldMask) {
-    setDisplayMaskActive(false);
-    while (cutouts.children.length > 0) cutouts.lastElementChild.remove();
-    if (duration !== null) {
-      cutouts.style.transitionDuration = '0ms';
-      cutouts.style.opacity = '0';
-    }
-    lastDisplayMaskRegionsKey = '';
-    if (Number.isSafeInteger(payload.transitionId)) {
-      window.petBridge?.completeDisplayClipTransition?.(payload.transitionId);
-    }
-    return;
-  }
-
-  setDisplayMaskActive(true);
-  const width = Math.max(1, Math.ceil(window.innerWidth));
-  const height = Math.max(1, Math.ceil(window.innerHeight));
-  const dimsKey = `${width}x${height}`;
-  if (lastDisplayMaskDims !== dimsKey) {
-    lastDisplayMaskDims = dimsKey;
-    base.setAttribute('width', String(width));
-    base.setAttribute('height', String(height));
-    mask.setAttribute('width', String(width));
-    mask.setAttribute('height', String(height));
-  }
-
-  const regionsKey = JSON.stringify(payload.regions);
-  if (lastDisplayMaskRegionsKey !== regionsKey) {
-    lastDisplayMaskRegionsKey = regionsKey;
-    while (cutouts.children.length > payload.regions.length) cutouts.lastElementChild.remove();
-    for (let index = 0; index < payload.regions.length; index += 1) {
-      const region = payload.regions[index];
-      let rect = cutouts.children[index];
-      if (!rect) {
-        rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-        rect.setAttribute('fill', 'black');
-        cutouts.appendChild(rect);
-      }
-      rect.setAttribute('x', String(Number(region.x) || 0));
-      rect.setAttribute('y', String(Number(region.y) || 0));
-      rect.setAttribute('width', String(Math.max(0, Number(region.width) || 0)));
-      rect.setAttribute('height', String(Math.max(0, Number(region.height) || 0)));
-    }
-  }
-
-  if (duration === null) return;
-  cutouts.style.transitionDuration = `${duration}ms`;
-  if (duration === 0) {
-    cutouts.style.opacity = opacity;
-    return;
-  }
-  cutouts.style.opacity = getComputedStyle(cutouts).opacity;
-  requestAnimationFrame(() => {
-    cutouts.style.opacity = opacity;
-  });
-  if (Number.isSafeInteger(payload.transitionId)) {
-    const transition = { id: payload.transitionId, timer: null, hideAfter: opacity === '0' };
-    activeDisplayClipTransition = transition;
-    transition.timer = setTimeout(() => finishDisplayClipTransition(transition.id), duration + 80);
-  }
-});
-document.body.addEventListener('transitionend', (event) => {
-  if (event.target === document.body && event.propertyName === 'opacity' && activeFullscreenTransition) {
-    finishFullscreenTransition(activeFullscreenTransition.id);
-  }
-});
-document.getElementById('dsh-pet-display-cutouts')?.addEventListener('transitionend', (event) => {
-  if (event.propertyName === 'opacity' && activeDisplayClipTransition) {
-    finishDisplayClipTransition(activeDisplayClipTransition.id);
-  }
-});
-
 // 配置（大声报错；失败 5s 重试）
 function showError(message) {
   console.error('[dsh-pet] ' + message);
@@ -282,10 +117,10 @@ async function boot() {
       await window.__dshPetStage.boot({
         cfg,
         pets,
-        fullscreenHidden,
+        fullscreenHidden: window.__dshPetVisibility.isFullscreenHidden(),
         loadConfig,
         setMuteVoiceWhenHidden: (next) => {
-          muteVoiceWhenHidden = next;
+          window.__dshPetVisibility.setMuteVoiceWhenHidden(next);
         },
       });
       return;
@@ -315,9 +150,9 @@ async function boot() {
     } catch {
       /* 记忆不可用时按配置位置与默认朝向启动。 */
     }
-    muteVoiceWhenHidden = pet.muteVoiceWhenHidden !== false;
+    window.__dshPetVisibility.setMuteVoiceWhenHidden(pet.muteVoiceWhenHidden !== false);
     pet.groupingRuntime = cfg.groupingRuntime || undefined;
-    S.setVoiceSuppressed(muteVoiceWhenHidden && fullscreenHidden);
+    S.setVoiceSuppressed(window.__dshPetVisibility.shouldMuteVoice());
     for (const s of sprites) s.dispose();
     sprites = [new PetSprite(pet)];
     window.__dshPetDebug.configOk = true;
@@ -325,22 +160,12 @@ async function boot() {
     const pageHidden = window.__dshPetIsPageHidden();
     const startupDelayMs = startupDelayConsumed ? 0 : CONFIG.startupDelayMs;
     startupDelayConsumed = true;
-    for (const s of sprites) {
-      s.setPageHidden(pageHidden);
-      const start = () => {
-        if (s.disposed || !sprites.includes(s)) return;
-        s.el.style.visibility = '';
-        if (pet.runtimeMemory?.sleeping === true && pet.runtimeMemory.sleepSet)
-          s.restoreSleep(pet.runtimeMemory.sleepSet);
-        else if (!pageHidden) s.playIdle();
-      };
-      if (startupDelayMs > 0 && !pageHidden) {
-        s.el.style.visibility = 'hidden';
-        window.setTimeout(start, startupDelayMs);
-      } else {
-        start();
-      }
-    }
+    window.__dshPetInitMountedSprites(
+      sprites,
+      pageHidden,
+      () => startupDelayMs,
+      (sprite) => sprites.includes(sprite),
+    );
     startLoops();
   } catch (e) {
     const msg = '配置加载失败：' + (e && e.message ? String(e.message) : String(e));

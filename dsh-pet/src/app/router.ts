@@ -24,6 +24,7 @@ import {
 import { sendAsset, sendIcon } from '../standalone/server/respond.ts';
 import { readChatPanelScript } from '../standalone/chat-panel-asset.ts';
 import { readSettingsIcon } from '../standalone/icon.ts';
+import { STANDALONE_AI_PATHS } from '../standalone/ai-route-paths.ts';
 import { settingsPage, settingsScript, settingsStyle } from '../standalone/settings-page.ts';
 
 /** 路由依赖：安全校验、AI 处理器与两个页面的数据源，全部注入以脱离 Electron 测试。 */
@@ -54,11 +55,11 @@ export function startRouter(
   const balance = balanceHandler(deps.ai);
   /** 独立模式自带的 AI 路由：路径即处理器的查表，条目再多也不会把分支嵌套加深。 */
   const aiRoutes: Record<string, (req: IncomingMessage, res: ServerResponse) => void | Promise<void>> = {
-    '/standalone-ai/settings': settings,
-    '/standalone-ai/status': aiStatus,
-    '/standalone-ai/test': tester,
-    '/standalone-ai/models': models,
-    '/standalone-ai/balance': balance,
+    [STANDALONE_AI_PATHS.settings]: settings,
+    [STANDALONE_AI_PATHS.status]: aiStatus,
+    [STANDALONE_AI_PATHS.test]: tester,
+    [STANDALONE_AI_PATHS.models]: models,
+    [STANDALONE_AI_PATHS.balance]: balance,
   };
   let boundPort = 0;
 
@@ -86,11 +87,11 @@ export function startRouter(
 
     const dispatch = async (request: IncomingMessage): Promise<void> => {
       const assets: Record<string, readonly [string, string]> = {
-        '/standalone-ai/': [settingsPage, 'text/html'],
-        '/standalone-ai/settings.js': [settingsScript, 'text/javascript'],
-        '/standalone-ai/settings.css': [settingsStyle, 'text/css'],
+        [STANDALONE_AI_PATHS.page]: [settingsPage, 'text/html'],
+        [STANDALONE_AI_PATHS.settingsScript]: [settingsScript, 'text/javascript'],
+        [STANDALONE_AI_PATHS.settingsStyle]: [settingsStyle, 'text/css'],
       };
-      if (url.pathname === '/standalone-ai/icon.png') {
+      if (url.pathname === STANDALONE_AI_PATHS.icon) {
         if (method !== 'GET' && method !== 'HEAD') {
           rejectRequest(res, 405, '仅支持 GET');
           return;
@@ -103,7 +104,7 @@ export function startRouter(
         sendIcon(res, icon);
         return;
       }
-      if (url.pathname === '/standalone-ai/chat-panel.js') {
+      if (url.pathname === STANDALONE_AI_PATHS.chatPanel) {
         if (method !== 'GET' && method !== 'HEAD') {
           rejectRequest(res, 405, '仅支持 GET');
           return;
@@ -148,7 +149,7 @@ export function startRouter(
     const bodyMethod = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
     void (async () => {
       if (hasBody || bodyMethod) {
-        const limit = url.pathname === '/standalone-ai/settings' ? MAX_SETTINGS_BYTES : MAX_REQUEST_BYTES;
+        const limit = url.pathname === STANDALONE_AI_PATHS.settings ? MAX_SETTINGS_BYTES : MAX_REQUEST_BYTES;
         const bounded = await boundedRequest(req, res, limit);
         if (bounded) await dispatch(bounded);
       } else await dispatch(req);

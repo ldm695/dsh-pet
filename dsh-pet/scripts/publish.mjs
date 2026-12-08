@@ -5,7 +5,7 @@
  * 为什么需要它：本机全局 registry 指向 npmmirror 镜像（只读，不能发布），而登录 token 只绑在
  * registry.npmjs.org 上——直接 `npm publish` 会发错源，裸跑 `npm whoami` 又会误报未登录。
  * 所以发布前必须把 registry 显式钉死，并先核对登录与版本占用，省掉一次白跑的 prepack。
- * 工作区有未提交改动时拒绝发布：prepack 打包的是当前工作区，脏树会发出一份没进版本库的代码。
+ * 待发布输入有未提交改动时拒绝发布：prepack 打包的是当前工作区，避免发布未入库代码。
  *
  * 用法：
  *   node scripts/publish.mjs                 正式发布
@@ -15,7 +15,7 @@
  * @module dsh-pet/scripts/publish
  */
 import { execFileSync, spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -77,13 +77,20 @@ if (taken !== '') {
   fail(`${pkg.name}@${pkg.version} 已发布。先升 package.json 与 openapi.yaml 的版本号`);
 }
 
-// 3. 工作区：只看已跟踪文件的改动，未跟踪的本地杂物不该阻塞发布
+// 3. 发布输入：检查包清单及 npm 自动纳入的根文件，未跟踪文件也不能混入公开包。
 if (!flags.has('--allow-dirty')) {
-  const dirty = execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], {
+  const publishPaths = [
+    ...new Set(
+      [...pkg.files, 'package.json', 'README.md', 'LICENSE', 'npm-shrinkwrap.json', '.npmignore'].filter((path) =>
+        existsSync(join(root, path)),
+      ),
+    ),
+  ];
+  const dirty = execFileSync('git', ['status', '--porcelain', '--untracked-files=all', '--', ...publishPaths], {
     cwd: root,
     encoding: 'utf8',
   }).trim();
-  if (dirty !== '') fail('工作区有未提交改动，先提交，或加 --allow-dirty 跳过：\n' + dirty);
+  if (dirty !== '') fail('待发布文件有未提交改动，先提交，或加 --allow-dirty 跳过：\n' + dirty);
 }
 
 console.log(`[publish] user:     ${user}`);

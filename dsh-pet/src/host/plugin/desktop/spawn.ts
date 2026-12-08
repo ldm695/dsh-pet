@@ -14,6 +14,7 @@ import type { DesktopHelperDeps } from './types.ts';
 import type { DesktopPets } from './pets.ts';
 import { toBridgeResponse } from './bridge-response.ts';
 import { resolveDesktopSiteUrl } from './site-url.ts';
+import { createHelperEnvironment } from './helper-environment.ts';
 import { ControlClient, type ControlSurface } from '../../helper/control-client.ts';
 import {
   HelperProcess,
@@ -95,7 +96,7 @@ export function createDesktopSpawn(deps: DesktopSpawnInput) {
   let controlClient: ControlClient | undefined;
   let resolvedElectronPath: string | undefined;
   let standaloneFallback = false;
-  let handoffFromStandalone = false;
+  let handoffFromSurface: ControlSurface | null = null;
   let handoffHelperEnv: Record<string, string | undefined> | undefined;
   let existingRuntimeBackoffUntil = 0;
 
@@ -113,6 +114,7 @@ export function createDesktopSpawn(deps: DesktopSpawnInput) {
   const packageIcon =
     process.env.DSH_PET_APP_ICON ||
     (typeof packageMetadata.icon === 'string' ? join(PACKAGE_ROOT, packageMetadata.icon) : '');
+  const packageNotificationIcon = join(PACKAGE_ROOT, 'assets', 'tray.ico');
   const startExternalRuntime = (standalone = false): void => {
     if (helper || electronEnsure || disposed || desktopHelperDisabled) return;
     if (!standalone && Date.now() < existingRuntimeBackoffUntil) return;
@@ -151,8 +153,8 @@ export function createDesktopSpawn(deps: DesktopSpawnInput) {
       settingsUrl: siteUrl,
       trayIconPath: packageIcon,
       onAuthorityChange: (authority) => {
-        if (!authority || !handoffFromStandalone) return;
-        handoffFromStandalone = false;
+        if (!authority?.surface || !handoffFromSurface) return;
+        handoffFromSurface = null;
         if (handoffHelperEnv) delete handoffHelperEnv.DSH_PET_CONTROL_HANDOFF_FROM;
         handoffHelperEnv = undefined;
       },
@@ -178,7 +180,7 @@ export function createDesktopSpawn(deps: DesktopSpawnInput) {
       },
       onRuntimeLost: (authority) => {
         existingRuntimeBackoffUntil = 0;
-        handoffFromStandalone = authority?.surface === 'standalone';
+        handoffFromSurface = authority?.surface ?? null;
         if (surface === 'standalone') startExternalRuntime(true);
       },
       ...(onConfigChanged ? { onConfigChanged } : {}),
@@ -233,26 +235,19 @@ export function createDesktopSpawn(deps: DesktopSpawnInput) {
     // 桌面渲染端也从同一份 handlePetRoute 拿成品配置（每只宠物一个局部小窗口；经管道，不走 HTTP——
     // DSH Desktop 2.0.3+ 会拦插件自拉进程的裸 HTTP 请求，浏览器访问闸门只放行带令牌的请求）
     const configUrl = `${origin}${ROUTE_SEGMENT}/config`;
-    const helperEnv: Record<string, string | undefined> = {
-      DSH_PET_CONFIG_URL: configUrl,
-      // 已鉴权站点 URL（含本进程启动令牌）：只供 helper 的「打开」首项使用，任何日志都不许出现它
-      DSH_PET_SITE_URL: siteUrl,
-      // 宿主形态决定菜单首项的去向与文案（同名「打开」项，三种形态三种语义）：
-      //   desktop    = DSH 桌面应用 → 唤起应用主窗口（helper 走 dsh://open）
-      //   standalone = 独立模式 → 本机 AI 设置页
-      //   web        = dsh web → DSH 站点
-      DSH_PET_OPEN_TARGET: surface === 'standalone' ? 'standalone' : resolveOpenTarget(siteUrl, isDesktopHost()),
-      DSH_PET_DISPLAY_NAME: displayName,
-      ...(handoffFromStandalone ? { DSH_PET_CONTROL_HANDOFF_FROM: 'standalone' } : {}),
-      DSH_PET_SCALE: '1',
-      // 打开 bridge 协议：main.js 注册 dsh-pet-bridge scheme，把渲染端请求经管道转给宿主
-      DSH_PET_BRIDGE: '1',
-      ...(standaloneFallback ? { DSH_PET_IN_PROCESS: undefined, DSH_PET_APP_MODE: '0' } : {}),
-      // 桌面可见宠物列表（[{id,size}]）与窗口模式/硬件加速：环境变量优先于配置文件，便于排障覆写。
-      DSH_PET_PETS: JSON.stringify(desktopPetList()),
-      DSH_PET_DISPLAY_PRIORITY: getDisplayPriority(),
-      DSH_PET_STAGE_MODE: process.env.DSH_PET_STAGE_MODE || getDesktopWindowMode(),
-      DSH_PET_HW_ACCEL:
+    const helperEnv = createHelperEnvironment({
+      configUrl,
+      siteUrl,
+      openTarget: surface === 'standalone' ? 'standalone' : resolveOpenTarget(siteUrl, isDesktopHost()),
+      displayName,
+      appIcon: packageIcon,
+      notificationIcon: packageNotificationIcon,
+      handoffFromSurface,
+      standaloneFallback,
+      pets: desktopPetList(),
+      displayPriority: getDisplayPriority(),
+      stageMode: process.env.DSH_PET_STAGE_MODE || getDesktopWindowMode(),
+      hardwareAcceleration:
         process.env.DSH_PET_SW_RENDER === '1'
           ? '0'
           : process.env.DSH_PET_HW_ACCEL !== undefined
@@ -260,8 +255,8 @@ export function createDesktopSpawn(deps: DesktopSpawnInput) {
             : getDesktopHardwareAcceleration()
               ? '1'
               : '0',
-    };
-    handoffHelperEnv = handoffFromStandalone ? helperEnv : undefined;
+    });
+    handoffHelperEnv = handoffFromSurface ? helperEnv : undefined;
     helper = new HelperProcess(
       {
         electronPath,
@@ -382,6 +377,27 @@ export function createDesktopSpawn(deps: DesktopSpawnInput) {
     controlClient = undefined;
   };
 
+  const requestGroupingCommand = async (
+    name: string,
+    payload?: unknown,
+  ): Promise<{
+    ok: boolean;
+    reason?: string;
+    point?: { x: number; y: number };
+    normalized?: { x: number; y: number };
+  }> => {
+    if (!controlClient?.isRuntimeConnected()) return { ok: false, reason: 'runtime-unavailable' };
+    const response = await controlClient.requestRuntimeCommand(name, payload);
+    return response && typeof response === 'object' && 'ok' in response
+      ? (response as {
+          ok: boolean;
+          reason?: string;
+          point?: { x: number; y: number };
+          normalized?: { x: number; y: number };
+        })
+      : { ok: true };
+  };
+
   return {
     startHelper,
     stopHelper,
@@ -401,23 +417,17 @@ export function createDesktopSpawn(deps: DesktopSpawnInput) {
       return true;
     },
     requestGroupingCenterMarker: async (payload: { center: { x: number; y: number }; topology: string | null }) => {
-      if (!controlClient?.isRuntimeConnected()) return { ok: false, reason: 'runtime-unavailable' };
-      const response = await controlClient.requestRuntimeCommand('show-grouping-center', payload);
-      return response && typeof response === 'object' && 'ok' in response
-        ? (response as { ok: boolean; reason?: string })
-        : { ok: true };
+      return requestGroupingCommand('show-grouping-center', payload);
     },
-    requestGroupingCenterRefresh: async (payload: { intervalSec: number; confineToScreen: boolean }) => {
-      if (!controlClient?.isRuntimeConnected()) return { ok: false, reason: 'runtime-unavailable' };
-      const response = await controlClient.requestRuntimeCommand('refresh-grouping-center', payload);
-      return response && typeof response === 'object' && 'ok' in response
-        ? (response as {
-            ok: boolean;
-            reason?: string;
-            point?: { x: number; y: number };
-            normalized?: { x: number; y: number };
-          })
-        : { ok: true };
+    requestGroupingCenterRefresh: async (payload: {
+      intervalSec: number;
+      confineToScreen: boolean;
+      groupingEnabled?: boolean;
+    }) => {
+      return requestGroupingCommand('refresh-grouping-center', payload);
+    },
+    requestGroupingGather: async (options: { oneShot?: boolean } | undefined) => {
+      return requestGroupingCommand('gather-grouping-pets', options);
     },
   };
 }

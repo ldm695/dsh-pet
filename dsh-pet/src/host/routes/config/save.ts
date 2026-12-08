@@ -17,20 +17,29 @@ import { resetUapiCache } from '../../uapi.ts';
 import { type RouteResult } from '../../http.ts';
 import type { PetRouteDeps, RouteInput } from '../types.ts';
 import { failResult, invalidJson, methodNotAllowed, okResult } from '../result.ts';
+import { saveGroupingFixedCenter } from './grouping-center-save.ts';
+
+type ConfigSaveRouteDeps = Pick<
+  PetRouteDeps,
+  'configPaths' | 'ctx' | 'requestRestart' | 'state' | 'userConfigPath' | 'userRoot'
+>;
 
 /**
  * 写端点分发：PUT 保存用户层，POST 同步内置默认，其余方法 405。
  * @param deps - 路由层依赖（路径、日志、重启意图）。
  * @param input - 已解析的请求（方法、请求体、查询串）。
  */
-export async function saveConfigRoute(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult> {
-  if (input.method === 'PUT') return saveUserLayer(deps, input);
+export async function saveConfigRoute(deps: ConfigSaveRouteDeps, input: RouteInput): Promise<RouteResult> {
+  if (input.method === 'PUT') {
+    if (input.url.searchParams.get('field') === 'groupingFixedCenter') return saveGroupingFixedCenter(deps, input);
+    return saveUserLayer(deps, input);
+  }
   if (input.method === 'POST') return syncFromDefault(deps, input);
   return methodNotAllowed();
 }
 
 /** 白名单重建用户层后写盘，响应体是保存后的成品聚合。 */
-async function saveUserLayer(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult> {
+async function saveUserLayer(deps: ConfigSaveRouteDeps, input: RouteInput): Promise<RouteResult> {
   const { configPaths, ctx, requestRestart, userConfigPath, userRoot } = deps;
   let parsed: unknown;
   try {
@@ -86,7 +95,7 @@ async function saveUserLayer(deps: PetRouteDeps, input: RouteInput): Promise<Rou
  * 既是「恢复默认」（合并结果 = 内置默认），又给用户留下一份可直接编辑的完整配置，
  * 不必再自己从包内复制一份（见 ../config 的 syncUserConfigFromDefault）。
  */
-function syncFromDefault(deps: PetRouteDeps, input: RouteInput): RouteResult {
+function syncFromDefault(deps: ConfigSaveRouteDeps, input: RouteInput): RouteResult {
   const { configPaths, requestRestart } = deps;
   try {
     syncUserConfigFromDefault(configPaths);

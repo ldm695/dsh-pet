@@ -19,11 +19,12 @@ import { createChatMemory } from './plugin/chat-memory.ts';
 import { createSessionNotify } from './plugin/session-notify.ts';
 import { createPetLookup } from './plugin/pet-lookup.ts';
 import { GroupingCenterRuntime, type GroupingSurface } from './grouping-center.ts';
+import { hasEligibleDesktopGroupingPets } from './grouping-eligibility.ts';
 import { createDownloadReport } from './plugin/download-report.ts';
 import { registerDshWebHost } from './dsh-web-host.ts';
 import { createStandaloneWorkStatusWatcher, resolveStandaloneBridgePaths } from './standalone-work-status.ts';
 import { registerTodoReminders } from './plugin/todo-reminders.ts';
-import { deepseekPricingTier } from './balance/deepseek-common.ts';
+import { deepseekPricingTier } from './balance/deepseek-pricing.ts';
 import { DEEPSEEK_OFFICIAL_PROVIDER_ID } from './balance/providers/deepseek-official.ts';
 import { ensureDeepseekAsrProvider } from './voice/builtin-deepseek-asr.ts';
 import { ensureDeepseekTtsProvider } from './voice/builtin-deepseek-tts.ts';
@@ -98,24 +99,7 @@ export function apply(ctx: any): void {
       if (surface !== 'desktop') return false;
       try {
         const merged = readAllConfig(configPaths);
-        let eligible = 0;
-        for (const conf of Object.values(merged)) {
-          if (conf.groupingEnabled !== true || conf.groupingFixedCenterEnabled === true) continue;
-          const pets = Array.isArray(conf.pets) ? (conf.pets as Record<string, unknown>[]) : [];
-          for (const pet of pets) {
-            const display = String(pet.display ?? '');
-            const visible = display === 'desktop' || display === 'both';
-            if (
-              visible &&
-              pet.desktopFixedEnabled !== true &&
-              pet.desktopHorizontalOnly !== true &&
-              petLookup.runtimeMemory.get(String(pet.id ?? ''))?.sleeping !== true
-            ) {
-              eligible += 1;
-            }
-          }
-        }
-        return eligible >= 2;
+        return hasEligibleDesktopGroupingPets(merged, (petId) => petLookup.runtimeMemory.get(petId)?.sleeping === true);
       } catch {
         return false;
       }
@@ -149,7 +133,7 @@ export function apply(ctx: any): void {
     return typeof city === 'string' && city.trim() !== '' ? city.trim() : undefined;
   });
   const chatMemory = createChatMemory({ ctx, configPaths, log, memeDirsFor, playback, state, userRoot });
-  const { lastWhisperAt, publishWhisper, publishSleepTalk, chatWithPet, getActivePetId, setActivePetId } = chatMemory;
+  const { publishWhisper, publishSleepTalk, chatWithPet, getActivePetId, setActivePetId } = chatMemory;
 
   const balancePoll = createBalancePoll({ ctx, configPaths, getActivePetId, log, state, standaloneAiBalance });
   const { effectivePetList, balancePeriodSec, whisperPeriodSec, refreshBalance, resolveActivePetId, petDisplayName } =
@@ -256,7 +240,6 @@ export function apply(ctx: any): void {
     ctx,
     balancePeriodSec,
     configPaths,
-    lastWhisperAt,
     lock,
     log,
     publishWhisper,

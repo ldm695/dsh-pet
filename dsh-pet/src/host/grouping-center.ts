@@ -13,9 +13,10 @@ import {
   MAX_GROUP_CENTER_INTERVAL_SEC,
   MIN_GROUP_CENTER_INTERVAL_SEC,
 } from '../shared/pet-grouping.ts';
+import type { StateSurface } from '../shared/state-types.ts';
 import type { GroupingCenterRuntimeSnapshot, GroupingCenterSurfaceState } from '../shared/types.ts';
 
-export type GroupingSurface = 'desktop' | 'web';
+export type GroupingSurface = StateSurface;
 
 interface GroupingCenterDocument {
   version: 1;
@@ -59,6 +60,8 @@ function freshState(now: number, intervalSec: number, generation = now): Groupin
     remainingMs: intervalSec * 1000,
     intervalSec,
     topology: null,
+    anchorCenter: null,
+    anchorTopology: null,
     generation,
     generationAt: now,
     updatedAt: now,
@@ -78,6 +81,8 @@ function validState(value: unknown): value is GroupingCenterSurfaceState {
     typeof state.intervalSec === 'number' &&
     Number.isFinite(state.intervalSec) &&
     (state.topology === null || typeof state.topology === 'string') &&
+    (state.anchorCenter === undefined || state.anchorCenter === null || validCenter(state.anchorCenter)) &&
+    (state.anchorTopology === undefined || state.anchorTopology === null || typeof state.anchorTopology === 'string') &&
     typeof state.generation === 'number' &&
     Number.isFinite(state.generation) &&
     typeof state.generationAt === 'number' &&
@@ -275,7 +280,11 @@ export class GroupingCenterRuntime {
 
   private reset(surface: GroupingSurface, current: GroupingCenterSurfaceState, now: number, intervalSec: number): void {
     const generation = nextGeneration(now, current.generation);
-    this.document.surfaces[surface] = freshState(now, intervalSec, generation);
+    const next = freshState(now, intervalSec, generation);
+    next.topology = current.topology;
+    next.anchorCenter = current.center ?? current.anchorCenter ?? null;
+    next.anchorTopology = current.topology ?? current.anchorTopology ?? null;
+    this.document.surfaces[surface] = next;
   }
 
   private refreshActivity(now: number, force: boolean): void {
@@ -312,6 +321,8 @@ export class GroupingCenterRuntime {
       remainingMs: intervalSec * 1000,
       intervalSec,
       topology,
+      anchorCenter: { x: center.x, y: center.y },
+      anchorTopology: topology,
       generation,
       generationAt: now,
       updatedAt: now,
@@ -328,6 +339,10 @@ export class GroupingCenterRuntime {
   }
 
   private cloneState(state: GroupingCenterSurfaceState): GroupingCenterSurfaceState {
-    return { ...state, center: state.center ? { ...state.center } : null };
+    return {
+      ...state,
+      center: state.center ? { ...state.center } : null,
+      anchorCenter: state.anchorCenter ? { ...state.anchorCenter } : null,
+    };
   }
 }

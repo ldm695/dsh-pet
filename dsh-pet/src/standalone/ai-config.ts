@@ -7,6 +7,7 @@
  * @module dsh-pet/src/standalone/ai-config
  */
 import { z } from 'zod';
+import { isSafeAiEndpoint } from './ai-endpoint.ts';
 import { aiApiKeyPath, aiDeepseekKeyPath, readAiSettings, writeAiSettings } from './ai-storage.ts';
 import {
   ApiKeyStorageUnavailableError,
@@ -69,21 +70,6 @@ export const DEFAULT_AI_SETTINGS: Readonly<StandaloneAiSettings> = Object.freeze
   deepseekApiKey: '',
 });
 
-/** 只接受空值或干净的 HTTP 或 HTTPS 地址；账号、查询参数与片段都不允许。 */
-function safeEndpoint(value: string): boolean {
-  if (!value) return true;
-  if (value !== value.trim() || /[\s\\]/.test(value)) return false;
-  try {
-    const url = new URL(value);
-    if (url.username || url.password || url.search || url.hash || value.includes('?') || value.includes('#')) {
-      return false;
-    }
-    return ['http:', 'https:'].includes(url.protocol);
-  } catch {
-    return false;
-  }
-}
-
 /** 检查控制字符，避免不可见字符写进配置。 */
 function containsControlChar(s: string): boolean {
   for (let i = 0; i < s.length; i++) {
@@ -102,7 +88,7 @@ const apiKeySchema = z
 /** 成品配置的字段契约：长度、范围与字符集在这里一次定死。 */
 const fields = {
   protocol: z.enum(['openai-compatible', 'anthropic']),
-  baseUrl: z.string().max(2048).refine(safeEndpoint),
+  baseUrl: z.string().max(2048).refine(isSafeAiEndpoint),
   model: z
     .string()
     .trim()

@@ -8,7 +8,6 @@
  * @module dsh-pet/src/client/pet/card/sleep-machine
  */
 import type { SleepState } from '../../../shared/state.ts';
-import type { CardHub } from './hub.ts';
 
 /** 睡觉阶段：`start` 入睡过渡、`loop` 睡眠循环、`end` 醒来过渡。 */
 export type SleepPhase = 'start' | 'loop' | 'end';
@@ -25,46 +24,53 @@ export interface SleepMachine {
   phase(): SleepPhase | null;
 }
 
+/** 睡眠状态机需要的宿主动作；由动画流组合根从卡片运行时接线。 */
+export interface SleepMachineDependencies {
+  /** 读取日志所需的宠物标识。 */
+  petId(): string;
+  /** 停止当前走位。 */
+  stopMotion(): void;
+  /** 隐藏工作状态气泡。 */
+  hideWorkBubble(): void;
+  /** 将睡眠占位状态同步给移动协调器。 */
+  setSleepingForRelocation(sleeping: boolean): void;
+  /** 设置当前动画及是否只播放一次。 */
+  play(name: string, once: boolean): void;
+}
+
 /**
  * 造睡觉状态机。
  *
- * @param hub - 卡片共享运行时（取动画写入口与气泡槽）。
+ * @param deps - 睡眠状态机使用的最小宿主动作集合。
  * @param pickNext - 醒来后回到随机链的动作（由动画流提供，避免本模块反向 import）。
  * @param log - 一行日志出口（格式与动画流一致）。
  */
 export function createSleepMachine(
-  hub: CardHub,
+  deps: SleepMachineDependencies,
   pickNext: () => void,
   log: (petId: string, message: string) => void,
 ): SleepMachine {
   let current: { set: { start: string; loop: string; end: string }; phase: SleepPhase } | null = null;
 
-  /** 换一段：`once` 决定播完是否触发 ended（循环段必须 false）。 */
-  const play = (name: string, once: boolean): void => {
-    hub.card.actions.setOnce(once);
-    hub.card.actions.setAnim(name);
-    hub.card.actions.bumpSeq();
-  };
-
   const apply = (state: SleepState): void => {
-    const petId = hub.cfg().id;
+    const petId = deps.petId();
     if (state.sleeping) {
       if (current !== null) return; // 已在睡（含过渡）：叶子重写一次不该从头再播
-      hub.stopMotion();
+      deps.stopMotion();
       // 与占用锁同一口径：进入睡觉就收掉任务状态气泡（醒来不补亮，等下一次状态变化再对齐）
-      hub.bubbles.hideWork();
+      deps.hideWorkBubble();
       current = {
         set: { start: state.start, loop: state.loop, end: state.end },
         phase: state.restored === true ? 'loop' : 'start',
       };
-      hub.setSleepingForRelocation(true);
+      deps.setSleepingForRelocation(true);
       if (state.restored === true) {
         log(petId, '恢复睡眠循环 -> [' + state.loop + ']');
-        play(state.loop, false);
+        deps.play(state.loop, false);
         return;
       }
       log(petId, '睡觉 -> [' + state.start + ']');
-      play(state.start, true);
+      deps.play(state.start, true);
       return;
     }
     // 醒来：只有真的在睡才播「起来」；本来醒着 = 幂等空操作
@@ -73,13 +79,13 @@ export function createSleepMachine(
     // 这里什么都不播：点击路径已自己播了点击回应；菜单叫醒时当前「开始」播完会自然回随机链。
     if (current.phase === 'start') {
       current = null;
-      hub.setSleepingForRelocation(false);
+      deps.setSleepingForRelocation(false);
       log(petId, '入睡被打断：不播起来');
       return;
     }
     current.phase = 'end';
     log(petId, '醒来 -> [' + current.set.end + ']');
-    play(current.set.end, true);
+    deps.play(current.set.end, true);
   };
 
   return {
@@ -88,18 +94,18 @@ export function createSleepMachine(
       if (current === null) return false;
       if (current.phase === 'start') {
         current.phase = 'loop';
-        play(current.set.loop, false); // 循环段：不触发 ended
+        deps.play(current.set.loop, false); // 循环段：不触发 ended
         return true;
       }
       if (current.phase === 'loop') {
         // 睡着期间前台可能被外来动画顶掉（显式点播、hostInstruction）：ended 落到这里说明现在
         // 播的不是循环段。只重播前台会把顶进来的那段一次性动画续成死循环，必须重新点名循环段。
-        play(current.set.loop, false);
+        deps.play(current.set.loop, false);
         return true;
       }
       // phase === 'end'：醒来过渡播完，交回随机链
       current = null;
-      hub.setSleepingForRelocation(false);
+      deps.setSleepingForRelocation(false);
       pickNext();
       return true;
     },

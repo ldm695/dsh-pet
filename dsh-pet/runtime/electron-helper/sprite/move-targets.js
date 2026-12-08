@@ -48,10 +48,7 @@ Object.assign(PetSprite.prototype, {
         x: toScreen(point.x + VIEW.x),
         y: toScreen(point.y + VIEW.y),
         size: toScreen(this.size),
-        groupEligible:
-          this.confineToScreen !== true &&
-          this.pet.desktopHorizontalOnly !== true &&
-          this.pet.desktopFixedEnabled !== true,
+        groupEligible: S.isGroupingMovementAllowed(this.pet, 'desktop'),
         fixed: this.pet.desktopFixedEnabled === true,
         artRect: this.artworkRectAt(point),
       },

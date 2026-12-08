@@ -5,9 +5,7 @@
  * 必须始终成立：取值域与 shared/types 的联合类型一一对应，改一处必须同步另一处。
  * @module dsh-pet/src/host/config/constants
  */
-import { FONT_PRESETS } from '../../shared/fonts.ts';
 import { DESKTOP_WINDOW_MODES, PET_DISPLAYS, PET_DISPLAY_PRIORITIES } from '../../shared/config.ts';
-import { defaultLog } from '../log-file.ts';
 
 /** 位置角落白名单 */
 const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const;
@@ -23,9 +21,6 @@ export const PET_DISPLAY_PRIORITY_SET: ReadonlySet<string> = new Set(PET_DISPLAY
 
 /** 桌面多宠窗口模式白名单。 */
 export const DESKTOP_WINDOW_MODE_SET: ReadonlySet<string> = new Set(DESKTOP_WINDOW_MODES);
-
-/** font.family 白名单：唯一来源是 shared/fonts 的 FONT_PRESETS，宿主只取 id 做校验。 */
-export const FONT_FAMILY_SET: ReadonlySet<string> = new Set(FONT_PRESETS.map((preset) => preset.id));
 
 /** 自绘界面主题白名单。 */
 export const UI_THEME_SET: ReadonlySet<string> = new Set(['system', 'light', 'dark']);
@@ -83,15 +78,6 @@ export const GLOBAL_DEFAULT_KEYS = [
   'chatModel',
   'eventsRefreshSec',
 ] as const;
-
-/** 已告警过的 文件:字段（进程内去重：同一问题只告警一次，避免每请求刷屏；重启重置） */
-const warnedKeys = new Set<string>();
-
-export function warnOnce(key: string, message: string): void {
-  if (warnedKeys.has(key)) return;
-  warnedKeys.add(key);
-  defaultLog('warn', 'dsh-pet: ' + message);
-}
 
 /** 配置路径集（宿主组装好后传入，单一事实来源） */
 export interface ConfigPaths {

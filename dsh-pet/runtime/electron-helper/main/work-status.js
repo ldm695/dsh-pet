@@ -7,6 +7,7 @@
  */
 const { WorkStatusAssignmentManager } = require('../shared-core.js');
 const { sendToWindow } = require('./window-send.js');
+const { liveSenderWindow } = require('./ipc-sender-window.js');
 
 const STAGE_TRANSFER_HOLD_MS = 2_000;
 
@@ -36,8 +37,8 @@ function createWorkStatusAssignments({ app, BrowserWindow, ipcMain, petWindows, 
   }
 
   function resolveOwnedEligible(event, rawEligiblePetIds) {
-    const sourceWindow = BrowserWindow.fromWebContents(event.sender);
-    if (!sourceWindow || sourceWindow.isDestroyed()) return null;
+    const sourceWindow = liveSenderWindow(BrowserWindow, event);
+    if (!sourceWindow) return null;
     const windows = [...petWindows.state.windows.entries()];
     const ownedPetIds = new Set(windows.filter(([, win]) => win === sourceWindow).map(([petId]) => petId));
     const isKnownStage = petWindows.isStageMode === true && allPetWindows().includes(sourceWindow);
@@ -69,7 +70,7 @@ function createWorkStatusAssignments({ app, BrowserWindow, ipcMain, petWindows, 
     const eligiblePetIds = resolveOwnedEligible(event, payload?.eligiblePetIds);
     if (eligiblePetIds === null) return;
     eligiblePetIdsByRenderer.set(event.sender.id, eligiblePetIds);
-    finishStageTransfersOwnedBy(BrowserWindow.fromWebContents(event.sender));
+    finishStageTransfersOwnedBy(liveSenderWindow(BrowserWindow, event));
     broadcast();
   }
 

@@ -5,6 +5,9 @@
  * 卡片按 builder 数组返回，渲染时机由 ./pets 决定——这里不自己找容器。
  * @module dsh-pet/src/standalone/settings-page/script/globals
  */
+import { groupingCardScript } from './grouping.ts';
+import { desktopSettingsScript } from './desktop-settings.ts';
+import { environmentCardScript } from './environment.ts';
 
 /** 生成全局卡片片段。 */
 export function globalsScript(): string {
@@ -26,54 +29,6 @@ function globalCards() {
   };
 }
 
-function desktopPerformanceCard() {
-  const g = state.globals;
-  const labels = {
-    'per-display': '每屏合并',
-    'per-pet': '独立窗口',
-  };
-  const overrides = state.meta && state.meta.envOverrides ? state.meta.envOverrides : null;
-  const overrideHints = [];
-  if (overrides && overrides.windowMode) overrideHints.push('DSH_PET_STAGE_MODE=' + overrides.windowMode);
-  if (overrides && overrides.hwAccel) overrideHints.push(overrides.hwAccel);
-  return card('桌面性能与兼容', '仅影响桌面模式：修改后双进程模式会自动重启桌宠，独立应用模式需重启应用生效。', [
-    selectField(
-      'g-desktop-window-mode',
-      '多宠窗口模式',
-      g.desktopWindowMode,
-      DESKTOP_WINDOW_MODES.map((value) => ({ value, label: labels[value] || value })),
-      (value) => setGlobal('desktopWindowMode', value),
-      '每屏合并适合按显示器统一捕获同屏桌宠；独立窗口适合按桌宠分别捕获或单独检查窗口行为。',
-    ),
-    toggleRow(
-      'g-desktop-hw-accel',
-      '硬件加速渲染（Windows）',
-      '开启后使用 GPU 渲染；关闭时使用软件渲染，可用于排查 Windows 显卡驱动或远程桌面环境中的透明异常。',
-      g.desktopHardwareAcceleration === true,
-      (value) => setGlobal('desktopHardwareAcceleration', value),
-    ),
-    overrideHints.length > 0
-      ? make('p', {
-          class: 'fieldHint',
-          text: '提示：当前环境检测到外部覆盖变量（' + overrideHints.join('，') + '），启动时环境变量优先于此处配置。',
-        })
-      : null,
-  ]);
-}
-
-function displayPriorityCard() {
-  const g = state.globals;
-  const labels = {
-    'always-on-top': '始终置顶',
-    'hide-on-fullscreen': '全屏时自动隐藏',
-    'hide-on-fullscreen-or-maximized': '全屏或最大化时自动隐藏',
-    normal: '不置顶',
-  };
-  return card('桌宠显示层级', '仅影响桌面模式：Windows 按前台全屏或最大化窗口隐藏桌宠，macOS 跟随全屏空间，Linux 暂不支持。', [
-    selectField('g-display-priority', '桌宠显示层级', g.petDisplayPriority, DISPLAY_PRIORITIES.map((value) => ({ value, label: labels[value] })), (value) => setGlobal('petDisplayPriority', value)),
-  ]);
-}
-
 function setGlobal(key, value) {
   state.globals[key] = value;
 }
@@ -85,16 +40,6 @@ function syncMuteVoiceHiddenAvailability() {
 function isAnyVoiceOutputEnabled() {
   const g = state.globals;
   return g.voiceEnabled || g.voiceWhisperEnabled || g.voiceTodoEnabled || g.voiceNotifyEnabled;
-}
-
-function desktopPetCount() {
-  let count = 0;
-  for (const list of Object.values(state.pets)) {
-    for (const pet of Array.isArray(list) ? list : []) {
-      if (pet.display === 'desktop' || pet.display === 'both') count += 1;
-    }
-  }
-  return count;
 }
 
 function voiceVolumeField(value) {
@@ -111,70 +56,6 @@ function voiceVolumeField(value) {
   const field = fieldRow('g-voice-volume', '音量（0–1）', control, '拖动调整语音音量；0 为静音，1 为最大音量。');
   field.classList.add('voiceVolumeField');
   return field;
-}
-
-function exclusiveToggleRow(spec) {
-  const g = state.globals;
-  const disabled = spec.disabled === true;
-  const box = make('input', {
-    type: 'checkbox',
-    id: spec.id,
-    checked: g[spec.key] === true,
-    disabled,
-  });
-  box.addEventListener('change', async () => {
-    const next = box.checked;
-    if (next && g[spec.conflictKey]) {
-      box.disabled = true;
-      const confirmed = await confirmDialog({
-        title: spec.confirmTitle,
-        text: spec.confirmText,
-        confirmLabel: '开启',
-      });
-      box.disabled = false;
-      if (!confirmed) {
-        box.checked = false;
-        return;
-      }
-      g[spec.conflictKey] = false;
-    }
-    g[spec.key] = next;
-    markDirty(true);
-    if (spec.rerenderAlways || next) renderPetsPanel();
-  });
-  return make('label', { class: 'rowCheck' + (disabled ? ' is-disabled' : '') }, [
-    box,
-    make('span', { class: 'rowCheckText' }, [
-      make('span', { class: 'rowCheckTitle', text: spec.title }),
-      make('span', { class: 'rowCheckHint', text: spec.hint }),
-    ]),
-  ]);
-}
-
-function confineToggleRow() {
-  return exclusiveToggleRow({
-    id: 'g-confine',
-    key: 'confineToScreen',
-    conflictKey: 'groupingEnabled',
-    title: '锁定在当前屏幕',
-    hint: '抛掷与自主漫游只在当前所在的这块屏幕里活动。',
-    confirmTitle: '开启锁定在当前屏幕',
-    confirmText: '开启后会关闭聚集模式。',
-  });
-}
-
-function groupingToggleRow(available) {
-  return exclusiveToggleRow({
-    id: 'g-grouping',
-    key: 'groupingEnabled',
-    conflictKey: 'confineToScreen',
-    title: '聚集模式',
-    hint: available ? '让多只桌宠围绕虚拟中心分散漫游，横向移动和睡眠宠物不参与。' : '仅当至少两只宠物显示在桌面时可用。',
-    confirmTitle: '开启聚集模式',
-    confirmText: '开启后会关闭锁定在当前屏幕。',
-    disabled: !available,
-    rerenderAlways: true,
-  });
 }
 
 function autoStartToggleRow() {
@@ -207,112 +88,9 @@ function globalFlagsCard() {
   ]);
 }
 
-function groupingActionButton(id, label, run) {
-  const bridge = window.dshPetGrouping;
-  const node = button(label, () => {
-    if (!bridge || node.disabled) return;
-    node.disabled = true;
-    run(bridge).finally(() => {
-      node.disabled = false;
-    });
-  });
-  node.id = id;
-  node.disabled = !bridge;
-  return node;
-}
-
-function groupingCard() {
-  const g = state.globals;
-  const groupingAvailable = desktopPetCount() > 1;
-  const bridgeAvailable = Boolean(window.dshPetGrouping);
-  const feedback = make('p', { class: 'fieldHint', role: 'status', text: bridgeAvailable ? '' : '显示虚拟中心、刷新和手动选点仅支持独立桌面设置窗口。', hidden: bridgeAvailable });
-  const setFeedback = (text, error) => {
-    feedback.textContent = text;
-    feedback.hidden = false;
-    feedback.dataset.error = error ? 'true' : 'false';
-  };
-  const refresh = groupingActionButton('g-grouping-refresh', '刷新虚拟中心点', async (bridge) => {
-    try {
-      setFeedback('正在刷新虚拟中心…', false);
-      const result = await bridge.refresh(g.groupingCenterIntervalSec, g.uiTheme, g.confineToScreen);
-      if (!result || result.ok !== true) {
-        setFeedback(result && result.reason === 'no-display' ? '没有可用显示器。' : '刷新虚拟中心失败。', true);
-        return;
-      }
-      setFeedback('已刷新虚拟中心：' + Math.round(result.point.x) + ', ' + Math.round(result.point.y), false);
-    } catch {
-      setFeedback('刷新虚拟中心失败。', true);
-    }
-  });
-  const pick = groupingActionButton('g-grouping-pick', '手动选取虚拟中心点', async (bridge) => {
-    try {
-      setFeedback('请在屏幕上点击目标位置，按 Esc 取消。', false);
-      const result = await bridge.pick(
-        g.groupingCenterIntervalSec,
-        g.uiTheme,
-        g.confineToScreen,
-        g.font.family,
-        g.font.applyToSettingsPage === true,
-      );
-      if (result && result.ok === true) {
-        if (result.normalized) {
-          g.groupingFixedCenter = { x: result.normalized.x, y: result.normalized.y };
-          if (g.groupingFixedCenterEnabled) markDirty(true);
-        }
-        setFeedback('已设置虚拟中心：' + Math.round(result.point.x) + ', ' + Math.round(result.point.y), false);
-      } else if (result && result.reason === 'cancelled') {
-        setFeedback('已取消手动选点。', false);
-      } else {
-        setFeedback('手动选点失败。', true);
-      }
-    } catch {
-      setFeedback('手动选点失败。', true);
-    }
-  });
-  const showCenter = groupingActionButton('g-grouping-show-center', '显示虚拟中心点', async (bridge) => {
-    try {
-      setFeedback('正在显示虚拟中心点…', false);
-      const result = await bridge.showCenter(g.groupingFixedCenterEnabled, g.groupingFixedCenter);
-      if (result && result.ok === true) {
-        setFeedback('已在桌面标出虚拟中心点，5 秒后自动消失。', false);
-      } else if (result && result.reason === 'center-unavailable') {
-        setFeedback('当前没有有效的虚拟中心点，或屏幕布局已变化。', true);
-      } else {
-        setFeedback('桌面 Helper 当前不可用。', true);
-      }
-    } catch {
-      setFeedback('桌面 Helper 当前不可用。', true);
-    }
-  });
-  if (!groupingAvailable || !g.groupingEnabled) {
-    refresh.disabled = true;
-    pick.disabled = true;
-    showCenter.disabled = true;
-  }
-  if (g.groupingFixedCenterEnabled) refresh.disabled = true;
-  const fixedHint = g.groupingFixedCenterEnabled
-    ? '固定位置作为聚集中心，可用“手动选取”更换；当前：' +
-      (Math.round(g.groupingFixedCenter.x * 1000) / 10) +
-      '% × ' +
-      (Math.round(g.groupingFixedCenter.y * 1000) / 10) +
-      '%'
-    : '';
-  const centerIntervalMinutes = Math.round(g.groupingCenterIntervalSec / 60);
-  return card('聚集模式', '开启后，至少两只桌宠会围绕虚拟中心聚集。', [
-    groupingToggleRow(groupingAvailable),
-    toggleRow('g-grouping-fixed-center', '固定聚焦点', '固定位置作为聚集中心，不再按周期刷新，可用“手动选取”更换。', g.groupingFixedCenterEnabled, (value) => {
-      g.groupingFixedCenterEnabled = value;
-      renderPetsPanel();
-    }, !groupingAvailable),
-    numberField('g-grouping-center-interval', '虚拟中心更新间隔（分钟）', centerIntervalMinutes, (value) => {
-      g.groupingCenterIntervalSec = Math.round(Math.max(MIN_GROUP_CENTER_INTERVAL_SEC, value * 60));
-    }, { min: Math.ceil(MIN_GROUP_CENTER_INTERVAL_SEC / 60), step: 1, disabled: g.groupingFixedCenterEnabled, hint: g.groupingFixedCenterEnabled ? '固定聚焦点开启时周期不生效。' : '最低 30 分钟，默认 60 分钟。' }),
-    make('div', { class: 'testRow' }, [showCenter, refresh, pick]),
-    fixedHint ? make('p', { class: 'fieldHint', text: fixedHint }) : null,
-    feedback,
-  ]);
-}
-
+${groupingCardScript()}
+${desktopSettingsScript()}
+${environmentCardScript()}
 function whisperCard() {
   const g = state.globals;
   const unavailable = !state.aiReady;
@@ -329,50 +107,6 @@ function whisperCard() {
     }, { min: 1, max: 2147483, step: 1, disabled: unavailable, hint: '默认 300 秒（5 分钟），文件宠物可单独覆盖。' }),
     toggleRow('g-whisper-image', '碎碎念配图', '碎碎念时允许模型挑一张表情包。', g.whisperImageEnabled, (value) => setGlobal('whisperImageEnabled', value), unavailable),
     toggleRow('g-whisper-valley', '仅在谷价时碎碎念', '自动碎碎念仅在 DeepSeek 谷价时段生成。', g.whisperValleyOnly, (value) => setGlobal('whisperValleyOnly', value), unavailable),
-  ]);
-}
-
-function environmentCard() {
-  const g = state.globals;
-  const feedback = make('p', { class: 'fieldHint', text: '', hidden: true });
-  const show = (text) => {
-    feedback.textContent = text;
-    feedback.hidden = false;
-  };
-  const input = make('input', { type: 'text', id: 'g-env-city', value: g.environmentCity || '' });
-  input.placeholder = '留空 = 自动定位';
-  input.addEventListener('input', () => {
-    setGlobal('environmentCity', input.value);
-    markDirty(true);
-    feedback.hidden = true;
-  });
-  // 检测走宿主已有的环境查询（不带 pet = 纯查询，不点亮气泡），把 IP 定位结果回填。
-  // 必带 fresh=1：不带就会读到 10 分钟内的缓存定位，用户点了检测却拿到旧城市。
-  // 必带 ip=1：不带就会把配置里已填的城市原样回显，检测按钮等于没作用。
-  // 回填后不自动保存——用户可能还要改，统一走页面底部的保存。
-  const detect = button('检测', () => {
-    detect.textContent = '检测中…';
-    detect.disabled = true;
-    callApi('POST', '/environment?fresh=1&ip=1')
-      .then((facts) => {
-        if (!facts || typeof facts.city !== 'string' || !facts.city) {
-          show('宿主没有返回城市（IP 定位失败），请手动填写。');
-          return;
-        }
-        input.value = facts.city;
-        setGlobal('environmentCity', facts.city);
-        markDirty(true);
-        show('已填入：' + facts.city + '（点保存生效）');
-      })
-      .catch((error) => show('检测失败：' + (error && error.message ? error.message : String(error))))
-      .finally(() => {
-        detect.textContent = '检测';
-        detect.disabled = false;
-      });
-  });
-  return card('环境与定位', '天气查哪座城市。留空 = 按出口 IP 自动定位；填了城市名就按它查。', [
-    fieldRow('g-env-city', '城市', make('div', { class: 'row' }, [input, detect]), '填城市名即可，「扬州」和「扬州市」都行。'),
-    feedback,
   ]);
 }
 

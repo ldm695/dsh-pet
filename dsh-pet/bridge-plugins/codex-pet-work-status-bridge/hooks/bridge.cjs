@@ -1,15 +1,30 @@
 const { spawn, spawnSync } = require('node:child_process');
-const { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } = require('node:fs');
-const { createHash } = require('node:crypto');
+const { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
 const { homedir } = require('node:os');
-const { dirname, join, resolve } = require('node:path');
+const { readCurrent, atomicWrite, withBridgeLock } = require('./bridge-storage.cjs');
+const { join, resolve } = require('node:path');
 
+const {
+  ACTIVE_STATES,
+  TERMINAL_STATES,
+  MAX_ACTIVE_MS,
+  TERMINAL_KEEP_MS,
+  digest,
+  normalizeAgentMap,
+  refreshEnvelope,
+  normalizeInterruptedSessions,
+  expireAgents,
+  sessionKeyFor,
+  turnKeyFor,
+  rootKey,
+  subagentKey,
+  clearSession,
+  clearRootAgents,
+  clearOtherRootAgents,
+  putAgent,
+  stateForRootEvent,
+} = require('./status-state.cjs');
 const HEARTBEAT_MS = 1000;
-const TERMINAL_KEEP_MS = 10_000;
-const MAX_ACTIVE_MS = 10 * 60 * 1000;
-const ACTIVE_STATES = new Set(['thinking', 'working', 'result', 'waiting']);
-const TERMINAL_STATES = new Set(['success', 'error']);
-const ALL_STATES = new Set([...ACTIVE_STATES, ...TERMINAL_STATES]);
 
 function dshHome() {
   const configured = process.env.DSH_HOME?.trim();
@@ -47,205 +62,15 @@ function log(message, error) {
   }
 }
 
-function digest(...parts) {
-  return createHash('sha256').update(parts.join('\0')).digest('hex').slice(0, 24);
-}
 
-function readCurrent(path) {
-  try {
-    const value = JSON.parse(readFileSync(path, 'utf8'));
-    if (!value || typeof value !== 'object') return undefined;
-    return value;
-  } catch {
-    return undefined;
-  }
-}
 
-function atomicWrite(path, value) {
-  mkdirSync(dirname(path), { recursive: true });
-  const temporary = `${path}.${process.pid}.${Date.now()}.tmp`;
-  try {
-    writeFileSync(temporary, JSON.stringify(value), { encoding: 'utf8', mode: 0o600 });
-    renameSync(temporary, path);
-  } finally {
-    try {
-      rmSync(temporary, { force: true });
-    } catch {
-      // Best-effort cleanup.
-    }
-  }
-}
 
-function sleepSync(ms) {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-}
 
-function lockIsStale(lockDir, staleAfterMs = 5000) {
-  const ownerPath = join(lockDir, 'pid');
-  try {
-    const pid = Number(readFileSync(ownerPath, 'utf8'));
-    if (Number.isInteger(pid) && pid > 0) {
-      try {
-        process.kill(pid, 0);
-        return false;
-      } catch (error) {
-        if (error?.code === 'EPERM') return false;
-        if (error?.code !== 'ESRCH') return false;
-      }
-    }
-    return Date.now() - statSync(lockDir).mtimeMs > staleAfterMs;
-  } catch {
-    return false;
-  }
-}
 
-function withBridgeLock(path, action) {
-  const lockDir = `${path}.update.lock`;
-  const deadline = Date.now() + 5000;
-  mkdirSync(dirname(path), { recursive: true });
-  while (true) {
-    try {
-      mkdirSync(lockDir);
-      writeFileSync(join(lockDir, 'pid'), String(process.pid), 'utf8');
-      break;
-    } catch (error) {
-      if (error?.code !== 'EEXIST') throw error;
-      if (lockIsStale(lockDir)) {
-        try {
-          rmSync(lockDir, { recursive: true, force: true });
-        } catch {
-          // Another writer may have replaced it; retry acquisition.
-        }
-      } else if (Date.now() >= deadline) {
-        throw new Error('Timed out waiting for the bridge update lock');
-      } else {
-        sleepSync(20);
-      }
-    }
-  }
-  try {
-    return action();
-  } finally {
-    try {
-      rmSync(lockDir, { recursive: true, force: true });
-    } catch {
-      // Best-effort lock release.
-    }
-  }
-}
 
-function normalizeAgentMap(value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
-  const entries = Object.entries(value).filter(([, agent]) => agent && typeof agent === 'object');
-  return Object.fromEntries(entries);
-}
 
-function refreshEnvelope(previous, agents, now, eventAt = Number(previous?.eventAt) || now) {
-  const entries = Object.values(agents).filter((agent) => ALL_STATES.has(agent.state));
-  entries.sort((a, b) => Number(a.eventAt) - Number(b.eventAt));
-  const latest = entries.at(-1);
-  return {
-    version: 2,
-    revision: Number.isSafeInteger(previous?.revision) ? previous.revision + 1 : 1,
-    state: latest?.state ?? null,
-    updatedAt: now,
-    eventAt: latest ? Number(latest.eventAt) : eventAt,
-    source: 'codex',
-    interruptedSessions:
-      previous?.interruptedSessions && typeof previous.interruptedSessions === 'object'
-        ? previous.interruptedSessions
-        : {},
-    agents: entries.map((agent) => ({
-      key: agent.key,
-      state: agent.state,
-      revision: agent.revision,
-      startedAt: agent.startedAt,
-      eventAt: agent.eventAt,
-    })),
-  };
-}
 
-function normalizeInterruptedSessions(value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
-  return Object.fromEntries(Object.entries(value).filter(([, at]) => Number.isFinite(Number(at))));
-}
 
-function expireAgents(agents, now) {
-  for (const [key, agent] of Object.entries(agents)) {
-    const eventAt = Number(agent.eventAt);
-    const maxAge = TERMINAL_STATES.has(agent.state) ? TERMINAL_KEEP_MS : MAX_ACTIVE_MS;
-    if (!ALL_STATES.has(agent.state) || !Number.isFinite(eventAt) || now - eventAt >= maxAge) delete agents[key];
-  }
-}
-
-function sessionKeyFor(input) {
-  return digest('session', typeof input?.session_id === 'string' ? input.session_id : 'unknown-session');
-}
-
-function turnKeyFor(input) {
-  return digest('turn', typeof input?.turn_id === 'string' ? input.turn_id : 'current-turn');
-}
-
-function rootKey(sessionKey) {
-  // Codex may report a different turn_id on tool hooks within one visible turn.
-  // A root session can only have one active turn, so key it by session to avoid
-  // leaving old turn records alive and assigning more pets as hooks arrive.
-  return digest(sessionKey, 'root');
-}
-
-function subagentKey(sessionKey, agentId) {
-  return digest(sessionKey, 'subagent', agentId);
-}
-
-function clearSession(agents, sessionKey) {
-  for (const [key, agent] of Object.entries(agents)) {
-    if (agent.sessionKey === sessionKey) delete agents[key];
-  }
-}
-
-function clearRootAgents(agents, sessionKey) {
-  for (const [key, agent] of Object.entries(agents)) {
-    if (agent.sessionKey === sessionKey && agent.role === 'root') delete agents[key];
-  }
-}
-
-function clearOtherRootAgents(agents, sessionKey, keepKey) {
-  for (const [key, agent] of Object.entries(agents)) {
-    if (key !== keepKey && agent.sessionKey === sessionKey && agent.role === 'root') delete agents[key];
-  }
-}
-
-function putAgent(agents, key, sessionKey, turnKey, role, state, now) {
-  if (!ALL_STATES.has(state)) return;
-  const previous = agents[key];
-  agents[key] = {
-    key,
-    sessionKey,
-    turnKey,
-    role,
-    state,
-    revision: Number.isSafeInteger(previous?.revision) ? previous.revision + 1 : 1,
-    startedAt: Number(previous?.startedAt) || now,
-    eventAt: now,
-  };
-}
-
-function stateForRootEvent(eventName) {
-  switch (eventName) {
-    case 'UserPromptSubmit':
-      return 'thinking';
-    case 'PreToolUse':
-      return 'working';
-    case 'PostToolUse':
-      return 'result';
-    case 'PermissionRequest':
-      return 'waiting';
-    case 'Stop':
-      return 'success';
-    default:
-      return undefined;
-  }
-}
 
 function processEvent(input) {
   const eventName = input?.hook_event_name;

@@ -3,6 +3,7 @@
 const { readdirSync, readFileSync } = require('node:fs');
 const { homedir } = require('node:os');
 const { join } = require('node:path');
+const { isPidAlive } = require('./process-liveness.js');
 
 function validHttpUrl(value) {
   if (typeof value !== 'string' || !/^https?:[/][/]/.test(value)) return false;
@@ -40,15 +41,6 @@ function registeredDshWebUrl(env = process.env, pidAlive = isPidAlive) {
   }
   records.sort((a, b) => b.updatedAt - a.updatedAt || b.pid - a.pid);
   return records[0]?.url || null;
-}
-
-function isPidAlive(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error?.code === 'EPERM';
-  }
 }
 
 function resolveDshWebUrl({ openTarget, env = process.env } = {}) {

@@ -1,5 +1,5 @@
 /**
- * 宿主半侧的系统通知帧生成（自包含，不 import src/shared——DSH 单文件加载约束）。
+ * 宿主半侧的系统通知帧生成；通知协议类型来自共享叶模块。
  *
  * 监听 DSH 宿主事件（`session/event` 的 turn/end、approval/asked、tool/call，以及 `agent/error`），
  * 生成与 shared/notify.ts 同契约的帧写进 S 的 sections.notify，浏览器轮询 /state 后弹 toast
@@ -10,11 +10,11 @@
  * @module dsh-pet/src/host/notify-events
  */
 
-/** 通知帧（与 shared/notify.ts 的 NotifyFrame 同形状；宿主半侧自包含定义，避免跨端 import）。 */
-export interface HostNotifyFrame {
-  type: string;
-  [key: string]: unknown;
-}
+import type { NotifyFrame } from '../shared/notify.ts';
+import { ASK_USER_QUESTION_TOOL } from './tool-names.ts';
+
+/** 宿主半侧发出的通知帧；保留旧名称供现有调用方使用。 */
+export type HostNotifyFrame = NotifyFrame;
 
 /** 会话参数（`ctx.on('session/event')` 第一个实参）里与本判定相关的字段，全部宽松读取。 */
 interface NotifySessionLike {
@@ -117,9 +117,6 @@ export function turnEndNotifyKind(kind: string | undefined): 'completed' | 'erro
   return null;
 }
 
-/** ask_user_question 工具名（与 work-status.ts 同源；该工具触发时模型在等用户答复）。 */
-const USER_QUESTION_TOOL = 'ask_user_question';
-
 /** 解析 tool/call 的 arguments（JSON 字符串）→ questions 数组；解析失败或非数组 → null。 */
 export function parseToolQuestions(args: unknown): Array<{ question?: string }> | null {
   if (typeof args !== 'string') return null;
@@ -169,7 +166,7 @@ export function reduceNotifyFrame(
       };
     }
     case 'tool/call': {
-      if (String(event.data?.name ?? '') !== USER_QUESTION_TOOL) return null;
+      if (String(event.data?.name ?? '') !== ASK_USER_QUESTION_TOOL) return null;
       const questions = parseToolQuestions(event.data?.arguments);
       if (!questions || questions.length === 0) return null;
       return { type: 'question/requested', questions };

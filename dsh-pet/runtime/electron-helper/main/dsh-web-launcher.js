@@ -5,11 +5,12 @@ const { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } = require('
 const { homedir } = require('node:os');
 const { dirname, join } = require('node:path');
 const { validHttpUrl } = require('./dsh-web-target.js');
+const { cleanOutput, extractDshWebUrl, redactTokens } = require('./dsh-web-output.js');
+const { isPidAlive } = require('./process-liveness.js');
 
 const DEFAULT_START_TIMEOUT_MS = 20_000;
 const DEFAULT_IDLE_STOP_MS = 10 * 60_000;
 const DEFAULT_IDLE_POLL_MS = 30_000;
-const ANSI_RE = /\x1b\[[0-?]*[ -/]*[@-~]/g;
 const PET_RUNTIME_ENV_KEYS = [
   'DSH_PET_APP_MODE',
   'DSH_PET_IN_PROCESS',
@@ -24,32 +25,6 @@ const PET_RUNTIME_ENV_KEYS = [
   'DSH_PET_APP_TOKEN',
 ];
 
-function cleanOutput(value) {
-  return String(value || '')
-    .replace(ANSI_RE, '')
-    .replace(/\r/g, '');
-}
-
-function redactTokens(value) {
-  return String(value || '').replace(/([?&#]token=)[^\s&"'<>]+/gi, '$1[redacted]');
-}
-
-function trimUrl(value) {
-  return String(value || '').replace(/[),.;\]}'"]+$/g, '');
-}
-
-function extractDshWebUrl(text) {
-  const clean = cleanOutput(text);
-  const patterns = [/\bDSH_WEB_URL\s*=\s*(https?:\/\/[^\s"'<>]+)/i, /\bdsh web:\s*(https?:\/\/[^\s"'<>]+)/i];
-  for (const pattern of patterns) {
-    const match = pattern.exec(clean);
-    if (!match) continue;
-    const url = trimUrl(match[1]);
-    if (validHttpUrl(url)) return url;
-  }
-  return null;
-}
-
 function childEnv(env) {
   const result = { ...env };
   for (const key of PET_RUNTIME_ENV_KEYS) delete result[key];
@@ -59,16 +34,6 @@ function childEnv(env) {
 function defaultStateFile(env) {
   const dshHome = env.DSH_HOME || join(homedir(), '.dsh');
   return join(dshHome, 'dsh-pet', 'dsh-web-runtime.json');
-}
-
-function isPidAlive(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error?.code === 'EPERM';
-  }
 }
 
 function readState(stateFile) {

@@ -2,10 +2,29 @@
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { findPackRoots, findPackAvatar, assertRegularTree } = require('./pet-pack-inspection.js');
+const { isValidPetPackEntryName } = require('./pet-pack-rules.js');
 
-const AVATAR_EXTENSIONS = ['.webp', '.png', '.jpg', '.jpeg', '.gif'];
-const MAX_AVATAR_BYTES = 768 * 1024;
 const IMPORT_PREFERENCES_FILE = 'pet-pack-import.json';
+
+/** 读取上次导入目录；目录失效时返回 null。 */
+async function readLastImportDirectory(petDir) {
+  const preferencesPath = path.join(path.dirname(petDir), IMPORT_PREFERENCES_FILE);
+  try {
+    const preferences = JSON.parse(await fs.readFile(preferencesPath, 'utf8'));
+    if (typeof preferences.lastDirectory !== 'string' || !path.isAbsolute(preferences.lastDirectory)) return null;
+    return (await fs.stat(preferences.lastDirectory)).isDirectory() ? preferences.lastDirectory : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 保存上次导入目录。 */
+async function rememberLastImportDirectory(petDir, directory) {
+  const preferencesPath = path.join(path.dirname(petDir), IMPORT_PREFERENCES_FILE);
+  await fs.mkdir(path.dirname(preferencesPath), { recursive: true });
+  await fs.writeFile(preferencesPath, JSON.stringify({ lastDirectory: directory }), 'utf8');
+}
 
 /** 将已校验的桌宠包安全安装到用户宠物目录。 */
 function registerPetPackImportIpc({ ipcMain, dialog, settingsWindow, petDir }) {
@@ -39,7 +58,7 @@ function registerPetPackImportIpc({ ipcMain, dialog, settingsWindow, petDir }) {
       if (roots.length !== 1) throw new Error('桌宠包必须且只能包含一组配置文件与动画目录。');
       const root = roots[0];
       const entry = path.basename(root.config, '-config.json');
-      if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(entry)) {
+      if (!isValidPetPackEntryName(entry)) {
         throw new Error('桌宠包名称只能使用英文字母、数字、下划线和连字符，且不能超过 64 个字符。');
       }
       if (entry === 'main') throw new Error('桌宠包名称 main 已保留给默认条目。');
@@ -118,153 +137,4 @@ function registerPetPackImportIpc({ ipcMain, dialog, settingsWindow, petDir }) {
   });
 }
 
-async function readLastImportDirectory(petDir) {
-  const preferencesPath = path.join(path.dirname(petDir), IMPORT_PREFERENCES_FILE);
-  try {
-    const preferences = JSON.parse(await fs.readFile(preferencesPath, 'utf8'));
-    if (typeof preferences.lastDirectory !== 'string' || !path.isAbsolute(preferences.lastDirectory)) return null;
-    return (await fs.stat(preferences.lastDirectory)).isDirectory() ? preferences.lastDirectory : null;
-  } catch {
-    return null;
-  }
-}
-
-async function rememberLastImportDirectory(petDir, directory) {
-  const preferencesPath = path.join(path.dirname(petDir), IMPORT_PREFERENCES_FILE);
-  await fs.mkdir(path.dirname(preferencesPath), { recursive: true });
-  await fs.writeFile(preferencesPath, JSON.stringify({ lastDirectory: directory }), 'utf8');
-}
-
-/** 注册设置窗口移除导入桌宠包的 IPC；桌宠包文件通过 Electron 移入系统回收站。 */
-function registerPetPackRemovalIpc({ ipcMain, shell, settingsWindow, petDir, reloadHost }) {
-  ipcMain.handle('pet:settings-remove-pack', async (event, entry) => {
-    if (!settingsWindow.isSender(event)) return { ok: false, message: '只能从桌宠设置窗口移除。' };
-    if (typeof entry !== 'string' || entry === 'main' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(entry)) {
-      return { ok: false, message: '不能移除默认条目或无效条目。' };
-    }
-
-    const names = await fs.readdir(petDir);
-    const configName = names.find((name) => name === entry + '-config.json' || name === entry + '-config.jsonc');
-    if (!configName) return { ok: false, message: '找不到「' + entry + '」的桌宠包配置。' };
-    const packNames = names.filter((name) => {
-      const lowerName = name.toLowerCase();
-      const licensePrefix = (entry + '-license').toLowerCase();
-      const noticePrefix = (entry + '-notice').toLowerCase();
-      const avatarPrefix = (entry + '-avatar').toLowerCase();
-      const avatarExt = path.extname(lowerName);
-      return (
-        name === configName ||
-        name === entry + '-animation' ||
-        name === entry + '-memes' ||
-        (lowerName.startsWith(avatarPrefix) && AVATAR_EXTENSIONS.includes(avatarExt)) ||
-        lowerName === licensePrefix ||
-        lowerName.startsWith(licensePrefix + '.') ||
-        lowerName === noticePrefix ||
-        lowerName.startsWith(noticePrefix + '.')
-      );
-    });
-    const staging = await fs.mkdtemp(path.join(petDir, '.dsh-pet-remove-'));
-    const moved = [];
-    try {
-      for (const name of packNames) {
-        const source = path.join(petDir, name);
-        const stat = await fs.lstat(source);
-        if (stat.isSymbolicLink() || (!stat.isFile() && !stat.isDirectory())) {
-          throw new Error('桌宠包包含不支持的文件类型：' + name);
-        }
-        const destination = path.join(staging, name);
-        await fs.rename(source, destination);
-        moved.push({ source, destination });
-      }
-      await shell.trashItem(staging);
-    } catch (error) {
-      await Promise.all(
-        moved.reverse().map(({ source, destination }) => fs.rename(destination, source).catch(() => {})),
-      );
-      await fs.rm(staging, { recursive: true, force: true });
-      return { ok: false, message: error instanceof Error ? error.message : '移除桌宠包失败。' };
-    }
-
-    try {
-      await reloadHost();
-    } catch (error) {
-      return {
-        ok: false,
-        removed: true,
-        message: '桌宠包已移入回收站，但刷新配置失败：' + (error instanceof Error ? error.message : String(error)),
-      };
-    }
-    return { ok: true, entry };
-  });
-}
-
-async function findPackRoots(directory) {
-  const matches = [];
-  for (const item of await fs.readdir(directory, { withFileTypes: true })) {
-    const fullPath = path.join(directory, item.name);
-    if (item.isDirectory()) matches.push(...(await findPackRoots(fullPath)));
-    else if (item.isFile() && item.name.endsWith('-config.json')) {
-      const prefix = item.name.slice(0, -'-config.json'.length);
-      const animation = path.join(directory, prefix + '-animation');
-      const memes = path.join(directory, prefix + '-memes');
-      try {
-        if ((await fs.stat(animation)).isDirectory()) {
-          matches.push({
-            config: fullPath,
-            animation,
-            memes: (await fs.stat(memes).catch(() => null))?.isDirectory() ? memes : null,
-          });
-        }
-      } catch {
-        continue;
-      }
-    }
-  }
-  return matches;
-}
-
-async function findPackAvatar(directory, entry) {
-  const candidates = [];
-  for (const ext of AVATAR_EXTENSIONS) {
-    const file = path.join(directory, entry + '-avatar' + ext);
-    try {
-      await fs.access(file);
-      candidates.push({ file, ext });
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-    }
-  }
-  if (candidates.length > 1) throw new Error('桌宠包只能包含一张默认头像。');
-  if (candidates.length === 0) return null;
-
-  const avatar = candidates[0];
-  const stat = await fs.lstat(avatar.file);
-  if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('桌宠包头像必须是普通文件。');
-  if (stat.size === 0 || stat.size > MAX_AVATAR_BYTES) throw new Error('桌宠包头像必须小于 768 KiB。');
-  const bytes = await fs.readFile(avatar.file);
-  if (!hasAvatarSignature(bytes, avatar.ext)) throw new Error('桌宠包头像内容与文件格式不匹配。');
-  return avatar;
-}
-
-function hasAvatarSignature(bytes, ext) {
-  if (ext === '.png') return bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
-  if (ext === '.jpg' || ext === '.jpeg')
-    return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
-  if (ext === '.webp') return bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP';
-  if (ext === '.gif') return bytes.toString('ascii', 0, 6) === 'GIF87a' || bytes.toString('ascii', 0, 6) === 'GIF89a';
-  return false;
-}
-
-async function assertRegularTree(directory) {
-  const stat = await fs.lstat(directory);
-  if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('动画素材必须是普通目录。');
-  for (const item of await fs.readdir(directory, { withFileTypes: true })) {
-    const file = path.join(directory, item.name);
-    const child = await fs.lstat(file);
-    if (child.isSymbolicLink()) throw new Error('桌宠包不能包含符号链接。');
-    if (child.isDirectory()) await assertRegularTree(file);
-    else if (!child.isFile()) throw new Error('桌宠包只能包含普通文件和目录。');
-  }
-}
-
-module.exports = { registerPetPackImportIpc, registerPetPackRemovalIpc };
+module.exports = { registerPetPackImportIpc };

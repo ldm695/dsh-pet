@@ -7,6 +7,8 @@
  * @module dsh-pet/src/host/uapi
  */
 import { fetchJson } from './fetch-json.ts';
+import { recordOf, textOf } from './response-fields.ts';
+import { pad2 } from './time-context/constants.ts';
 import type { WeatherSnapshot } from './weather.ts';
 
 /** 端点：不带 city 时上游按客户端 IP 自动定位（实测比 ip-api 准，教育网 IP 能落到南昌）。 */
@@ -213,23 +215,6 @@ function observedAtOf(raw: unknown, nowMs: number): string {
   const at = relative === null ? nowMs : nowMs - Number(relative[1]) * 60 * 1000;
   const date = new Date(at);
   return pad2(date.getHours()) + ':' + pad2(date.getMinutes());
-}
-
-/** 两位补零。 */
-function pad2(value: number): string {
-  return String(value).padStart(2, '0');
-}
-
-/** 取普通对象；数组、null 与其它类型返回 undefined。 */
-function recordOf(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-/** 取非空字符串。 */
-function textOf(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim() !== '' ? value : undefined;
 }
 
 /** 取有限数值；字符串数字也接受（上游偶尔把温度写成字符串）。 */

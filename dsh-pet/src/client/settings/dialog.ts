@@ -1,7 +1,7 @@
 /**
  * 确认 / 提示弹窗（仿官方视觉：遮罩 + 居中卡片 + 按钮）。
  * 七种场景各有自己的按钮组合：删除要确认、只剩一只（main / 某个种类）只能「知道了」、
- * 同步要确认、配置损坏要确认强行重建、锁屏与聚集开启时互相要求关闭对方。
+ * 同步要确认、配置损坏要确认强行重建、锁屏与聚集组合开启时说明行为变化。
  * 确认后的动作由设置页外壳执行（它才知道怎么删、怎么带 force 存盘），这里只负责问与答。
  * @module dsh-pet/src/client/settings/dialog
  */
@@ -16,8 +16,7 @@ export type DialogState =
   | { kind: 'lastOne' }
   | { kind: 'lastOfKind'; entry: string }
   | { kind: 'sync' }
-  | { kind: 'confineDisablesGrouping' }
-  | { kind: 'groupingDisablesConfine' }
+  | { kind: 'modeCombination'; target: 'confineToScreen' | 'groupingEnabled' }
   | { kind: 'corrupt'; path: string };
 
 /** 弹窗的输入。 */
@@ -30,6 +29,8 @@ export interface DialogProps {
   onDismiss: () => void;
   /** 确认：由外壳按场景派发到删除 / 强行重建 / 同步。 */
   onConfirm: () => void;
+  /** 启用组合模式并立即重新排位。 */
+  onImmediate?: () => void;
 }
 
 /** 正文文案：每个场景一句，参数就地代入。 */
@@ -38,20 +39,15 @@ function bodyText(dialog: Exclude<DialogState, null>, t: (key: string) => string
   if (dialog.kind === 'lastOne') return t('atLeastOne');
   if (dialog.kind === 'lastOfKind') return t('lastOfKind').replace('{entry}', dialog.entry);
   if (dialog.kind === 'corrupt') return t('corruptBody').replace('{path}', dialog.path);
-  if (dialog.kind === 'confineDisablesGrouping') return t('confineDisablesGrouping');
-  if (dialog.kind === 'groupingDisablesConfine') return t('groupingDisablesConfine');
+  if (dialog.kind === 'modeCombination') return t('modeCombinationBody');
   return t('confirmSync');
 }
 
 /** 确认按钮文案：四个可确认场景各一句。 */
-function confirmLabel(
-  kind: 'remove' | 'sync' | 'corrupt' | 'confineDisablesGrouping' | 'groupingDisablesConfine',
-  t: (key: string) => string,
-): string {
+function confirmLabel(kind: 'remove' | 'sync' | 'corrupt' | 'modeCombination', t: (key: string) => string): string {
   if (kind === 'remove') return t('remove');
   if (kind === 'corrupt') return t('corruptConfirm');
-  if (kind === 'confineDisablesGrouping') return t('enableConfine');
-  if (kind === 'groupingDisablesConfine') return t('enableGrouping');
+  if (kind === 'modeCombination') return t('modeCombinationConfirm');
   return t('sync');
 }
 
@@ -124,15 +120,24 @@ export function makeDialog(rt: SettingsRuntime): FunctionComponent<DialogProps> 
                       className: 'dsh-pet-cfg__btn',
                       children: t('cancel'),
                     }),
+                    ...(confirmable.kind === 'modeCombination'
+                      ? [
+                          h('button', {
+                            key: 'immediate',
+                            type: 'button',
+                            onClick: props.onImmediate,
+                            className: 'dsh-pet-cfg__btn',
+                            children: t('modeCombinationImmediate'),
+                          }),
+                        ]
+                      : []),
                     h('button', {
                       key: 'confirm',
                       type: 'button',
                       onClick: props.onConfirm,
                       className:
                         'dsh-pet-cfg__btn ' +
-                        (confirmable.kind === 'sync' ||
-                        confirmable.kind === 'confineDisablesGrouping' ||
-                        confirmable.kind === 'groupingDisablesConfine'
+                        (confirmable.kind === 'sync' || confirmable.kind === 'modeCombination'
                           ? 'is-primary'
                           : 'is-danger'),
                       children: confirmLabel(confirmable.kind, t),

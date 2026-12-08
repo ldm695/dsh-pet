@@ -129,10 +129,13 @@ export const es: Record<Key, string> = {
   sync: 'Restablecer valores predeterminados',
   confirmSync:
     '¿Restablecer la configuración? La configuración predeterminada incluida sobrescribirá la configuración del usuario; se perderán las personalizaciones actuales.',
-  confineDisablesGrouping: 'Al activarlo se desactivará la agrupación de mascotas.',
-  groupingDisablesConfine: 'Al activarlo se desactivará «Limitar a la pantalla actual».',
-  enableConfine: 'Activar',
-  enableGrouping: 'Activar',
+  modeCombinationBody:
+    'Al activar «Fijar en la pantalla actual» y «Agrupación», las mascotas se reunirán en la pantalla del centro virtual y permanecerán allí. Las mascotas dormidas se moverán de inmediato. Las mascotas fijadas o con movimiento solo horizontal conservarán sus restricciones y se unirán cuando se quiten.',
+  modeCombinationConfirm: 'Activar',
+  modeCombinationImmediate: 'Reunir ahora',
+  groupingGathered: 'Las mascotas están reuniéndose.',
+  groupingGatherFailed: 'No se pudieron reunir. Comprueba que el Helper de escritorio esté en ejecución.',
+  groupingGatherNow: 'Reunir ahora',
   corruptTitle: 'La configuración del usuario está dañada; no se guardó',
   corruptConfirm: 'Guardar de todos modos',
   corruptBody:

@@ -6,6 +6,7 @@
  * @module dsh-pet/src/host/tool-detail/copy
  */
 import { fileTarget, filesTarget, firstStr, queryTarget, urlHost } from './target.ts';
+import { ASK_USER_QUESTION_TOOL, GOAL_CREATE_TOOL, GOAL_GET_TOOL, GOAL_UPDATE_TOOL } from '../tool-names.ts';
 
 /** 句子里可用的占位符：{target} 目标名、{cmd} 命令名。 */
 export type CopyLine = string;
@@ -161,10 +162,10 @@ export const COMMAND_COPY: Readonly<Record<string, readonly CopyLine[]>> = {
  */
 export const SILENT_TOOLS: ReadonlySet<string> = new Set([
   'todo_write',
-  'ask_user_question',
-  'create_goal',
-  'get_goal',
-  'update_goal',
+  ASK_USER_QUESTION_TOOL,
+  GOAL_CREATE_TOOL,
+  GOAL_GET_TOOL,
+  GOAL_UPDATE_TOOL,
   'exit_plan_mode',
 ]);
 

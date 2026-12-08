@@ -18,13 +18,12 @@ import {
   migrateUserConfig,
   readAllConfig,
   readUserConfig,
-  removeRoundsByTs,
   saveUserConfig,
-  sliceMemoryRounds,
   syncUserConfigFromDefault,
   userConfigUnparsable,
   type ConfigPaths,
 } from './config.ts';
+import { removeRoundsByTs, sliceMemoryRounds } from './chat-memory-history.ts';
 
 /** 内置默认配置的完整最小形态（animations 整段必须合法——合并是整段替换/整段回退） */
 const BASE = {

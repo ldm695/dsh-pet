@@ -152,6 +152,7 @@ describe('插件宿主半边在独立模式下跑起来了', () => {
       'config',
       'env',
       'focusSession',
+      'grouping',
       'menu',
       'notify',
       'workStatus',

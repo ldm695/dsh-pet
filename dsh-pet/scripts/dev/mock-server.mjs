@@ -12,19 +12,13 @@ import { createServer } from 'node:http';
 import { createReadStream, existsSync, statSync, readFileSync } from 'node:fs';
 import { join, resolve, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stripJsonc } from '../jsonc-strip.js';
 
 const PORT = Number(process.argv[2] || 8231);
 const here = resolve(fileURLToPath(new URL('.', import.meta.url)));
 const PACKAGE_ROOT = resolve(here, '..', '..');
 const WEBM_ROOT = join(PACKAGE_ROOT, 'assets', 'webm');
 const CONFIG_FILE = join(PACKAGE_ROOT, 'assets', 'config.jsonc');
-
-/** 剥除 JSONC 注释（与真实宿主 readAllConfig 的 stripJsonc 同规则），返回纯 JSON。 */
-const stripJsonc = (src) =>
-  src
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/(^|[^\\:])\/\/.*$/gm, '$1')
-    .trim();
 
 const sendJson = (res, status, body) => {
   const payload = JSON.stringify(body);

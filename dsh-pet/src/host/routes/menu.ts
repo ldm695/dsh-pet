@@ -10,8 +10,10 @@ import type { PetRouteDeps, RouteInput } from './types.ts';
 import type { RouteResult } from '../http.ts';
 import { failResult, invalidJson, methodNotAllowed, okResult } from './result.ts';
 
+type MenuRouteDeps = Pick<PetRouteDeps, 'menuRegistry' | 'state'>;
+
 /** 第三方菜单领域：未命中返回 undefined，命中返回应答。 */
-export async function handleMenuRoutes(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
+export async function handleMenuRoutes(deps: MenuRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
   const { menuRegistry, state } = deps;
   const { body, method, rest, url } = input;
 

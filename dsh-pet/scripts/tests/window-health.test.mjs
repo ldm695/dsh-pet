@@ -6,9 +6,9 @@ const require = createRequire(import.meta.url);
 const {
   WINDOW_HEALTH_CHECK_DELAY_MS,
   REBUILD_COOLDOWN_MS,
-  inspectWindowHealth,
   createWindowHealthChecker,
 } = require('../../runtime/electron-helper/main/window-health.js');
+const { inspectWindowHealth } = require('../../runtime/electron-helper/main/window-health-evaluation.js');
 const { DISPLAY_SYNC_DEBOUNCE_MS } = require('../../runtime/electron-helper/main/display-topology-guard.js');
 const { createDisplaySync } = require('../../runtime/electron-helper/main/displays.js');
 

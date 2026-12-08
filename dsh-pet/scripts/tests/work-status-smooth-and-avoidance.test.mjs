@@ -93,7 +93,9 @@ test('onWorkTick 同槽位免重切、1.5s 内推迟切换并在入工作态时�
     workText: null,
     workSessionId: null,
     renderBubble() {},
+    scheduleTimedBubble() {},
     stopMove() {},
+    stopMoveForAnimation() {},
     setMoveTargetWorking(busy) {
       workingSignals.push(busy);
     },

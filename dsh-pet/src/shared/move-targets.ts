@@ -3,19 +3,11 @@
  * 后到的落点请求取得更高优先级；占着重叠落点的较早宠物在下次自主移动机会让位。
  * 睡眠或工作中（非终态）的宠物作为受保护障碍保持不动，重叠的空闲宠物优先让开。
  */
-import { bodyPixelBox, rectsOverlap } from './physics.ts';
-
-export interface MoveTargetPoint {
-  x: number;
-  y: number;
-  size: number;
-  bottomPad?: number;
-  /** 是否参与聚集模式（横向限制宠物为 false）。 */
-  groupEligible?: boolean;
-  /** 固定宠物只作为不可推动的障碍，不参与让位或自主移动协调。 */
-  fixed?: boolean;
-  artRect?: { x: number; y: number; width: number; height: number };
-}
+import { moveTargetBodyBox, pointBodyClearance as measureBodyClearance } from './move-target-geometry.ts';
+import { rectsOverlap } from './physics.ts';
+import type { MoveTargetPoint } from './move-target-geometry.ts';
+export type { MoveTargetPoint } from './move-target-geometry.ts';
+export { pointBodyClearance, pointBodyOverlapsProtected } from './move-target-geometry.ts';
 
 export interface MoveTargetEntry extends MoveTargetPoint {
   petId: string;
@@ -33,59 +25,11 @@ export interface MoveTargetEntry extends MoveTargetPoint {
 
 type InternalMoveTarget = Omit<MoveTargetEntry, 'needsMove' | 'blockers'>;
 
-function targetBodyBox(point: MoveTargetPoint) {
-  return bodyPixelBox({
-    x: point.x - point.size / 2,
-    y: point.y - (point.size * 9) / 32,
-    size: point.size,
-    bottomPad: point.bottomPad ?? (point.size * 9 * (360 - 330)) / (16 * 360),
-  });
-}
-
 function isProtectedObstacle(target: Pick<InternalMoveTarget, 'sleeping' | 'working' | 'suspended'>): boolean {
   return !target.suspended && (target.sleeping || target.working);
 }
 
 /** 评估候选落点与其他占位的最小身体间距；重叠为负值，无其他占位返回 Infinity。 */
-export function pointBodyClearance(
-  point: MoveTargetPoint,
-  targets: Iterable<Pick<InternalMoveTarget, 'petId' | 'x' | 'y' | 'size' | 'bottomPad' | 'suspended'>>,
-  excludePetId?: string,
-): number {
-  const own = targetBodyBox(point);
-  let nearest = Infinity;
-  for (const other of targets) {
-    if ((excludePetId && other.petId === excludePetId) || other.suspended) continue;
-    const peer = targetBodyBox(other);
-    const gapX = Math.max(peer.left - own.right, own.left - peer.right, 0);
-    const gapY = Math.max(peer.top - own.bottom, own.top - peer.bottom, 0);
-    const distance =
-      gapX > 0 || gapY > 0
-        ? Math.hypot(gapX, gapY)
-        : -Math.min(own.right - peer.left, peer.right - own.left, own.bottom - peer.top, peer.bottom - own.top);
-    nearest = Math.min(nearest, distance);
-  }
-  return nearest;
-}
-
-/** 判断某落点身体碰撞盒是否与任意受保护障碍（睡眠或工作中宠物）重叠。 */
-export function pointBodyOverlapsProtected(
-  point: MoveTargetPoint,
-  targets: readonly Pick<
-    InternalMoveTarget,
-    'petId' | 'x' | 'y' | 'size' | 'bottomPad' | 'sleeping' | 'working' | 'suspended'
-  >[],
-  excludePetId?: string,
-): boolean {
-  if (![point.x, point.y, point.size].every(Number.isFinite) || point.size <= 0) return false;
-  const own = targetBodyBox(point);
-  for (const other of targets) {
-    if ((excludePetId && other.petId === excludePetId) || !isProtectedObstacle(other)) continue;
-    if (rectsOverlap(own, targetBodyBox(other))) return true;
-  }
-  return false;
-}
-
 export class MoveTargets {
   declare private readonly targets: Map<string, InternalMoveTarget>;
   declare private sequence: number;
@@ -100,7 +44,7 @@ export class MoveTargets {
   }
 
   private overlaps(a: MoveTargetPoint, b: MoveTargetPoint): boolean {
-    return rectsOverlap(targetBodyBox(a), targetBodyBox(b));
+    return rectsOverlap(moveTargetBodyBox(a), moveTargetBodyBox(b));
   }
 
   /** 初次登记、手动落位或停止状态的位置更新。 */
@@ -251,7 +195,7 @@ export class MoveTargets {
 
   /** 评估候选落点与其他占位的最小身体间距；重叠为负值。 */
   clearance(point: MoveTargetPoint, excludePetId: string): number {
-    return pointBodyClearance(point, this.targets.values(), excludePetId);
+    return measureBodyClearance(point, this.targets.values(), excludePetId);
   }
 
   private applyClaim(claimant: InternalMoveTarget): void {

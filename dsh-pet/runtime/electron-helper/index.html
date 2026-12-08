@@ -457,13 +457,22 @@
     <div id="root"></div>
     <div id="pet-error" class="pet-error"></div>
     <!-- 共享纯逻辑（src/shared 的 iife 构建产物，window.PetShared）——经经典 script，避开 file:// ESM 的 CORS 限制。
-         桌面端同模式拆分：shared-core（纯逻辑）→ constants（基础设施）→ sprite（宠物本体与几何）→ sprite-*（原型扩展，
-         须排在 sprite.js 之后）→ events（事件联动）→ renderer（启动入口） -->
+         桌面端同模式拆分：shared-core → constants → 快捷键/音效 → sprite（宠物本体与几何）→ sprite 扩展
+         （须排在 sprite.js 之后）→ events（事件联动）→ stage-renderer → 显示过渡控制器 → renderer（启动入口） -->
     <script src="./shared-core.js"></script>
     <script src="./constants.js"></script>
+    <script src="./sprite/shortcuts.js"></script>
+    <script src="./sprite/click-sound.js"></script>
     <script src="./sprite.js"></script>
+    <script src="./sprite/pose-memory.js"></script>
+    <script src="./sprite/startup.js"></script>
+    <script src="./sprite/grouping.js"></script>
+    <script src="./sprite/grouping-presentation.js"></script>
     <script src="./sprite/window-fit.js"></script>
+    <script src="./sprite/positioning.js"></script>
     <script src="./sprite/init.js"></script>
+    <script src="./sprite/collision.js"></script>
+    <script src="./sprite/display-relayout.js"></script>
     <script src="./sprite/playback.js"></script>
     <script src="./sprite/motion.js"></script>
     <script src="./sprite/display-containment.js"></script>
@@ -471,11 +480,15 @@
     <script src="./sprite/headless-hidden.js"></script>
     <script src="./sprite/input.js"></script>
     <script src="./sprite/bubble.js"></script>
+    <script src="./sprite/event-bubbles.js"></script>
     <script src="./sprite/menu.js"></script>
+    <script src="./stage-move-seek.js"></script>
     <script src="./sprite/stage-bridge.js"></script>
     <script src="./work-status.js"></script>
     <script src="./events.js"></script>
     <script src="./stage-renderer.js"></script>
+    <script src="./display-clip-mask.js"></script>
+    <script src="./visibility-transitions.js"></script>
     <script src="./renderer.js"></script>
   </body>
 </html>

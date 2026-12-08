@@ -6,12 +6,10 @@
  * 于是「周期设得太大」反而变成每秒一次，比不设还糟。
  * @module dsh-pet/src/host/plugin/period
  */
-
-/** setTimeout 能接受的最大延时（ms）。 */
-const MAX_TIMEOUT_MS = 2_147_483_647;
+import { MAX_TIMER_PERIOD_SEC } from '../../shared/timer-period.ts';
 
 /** 周期上限（秒）：超过它的配置按它算，避免延时溢出成 1 ms。 */
-export const MAX_PERIOD_SEC = Math.floor(MAX_TIMEOUT_MS / 1000);
+export const MAX_PERIOD_SEC = MAX_TIMER_PERIOD_SEC;
 
 /**
  * 把配置里的周期收窄成可用秒数。

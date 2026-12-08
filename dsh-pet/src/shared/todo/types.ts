@@ -1,7 +1,7 @@
 /**
  * 待办的 wire 形状与解析：面板只消费宿主 /todos 返回的数据。
  *
- * 不做取数与渲染；字段口径与 host/todo/types 同名（宿主不 import 共享层，两份各自维护）。
+ * 不做取数与渲染；定义面板与宿主共用的 wire 基础字段，宿主记录可在此基础上扩展落盘字段。
  * 宿主已校验并排序，这里再收窄一次类型：脏数据跳过而不是让整张清单渲染失败。
  * @module dsh-pet/src/shared/todo/types
  */
@@ -20,8 +20,8 @@ export interface TodoItem {
   completedAt: number | null;
 }
 
-/** 读一个数字，非法回落。 */
-function numberOr(raw: unknown, fallback: number): number {
+/** 读一个有限数字，非法时回落到调用方给定值。 */
+export function finiteNumberOr(raw: unknown, fallback: number): number {
   return typeof raw === 'number' && Number.isFinite(raw) ? raw : fallback;
 }
 
@@ -48,8 +48,8 @@ export function parseTodoItem(raw: unknown): TodoItem | null {
     text: record.text,
     dueAt,
     done: record.done === true,
-    createdAt: numberOr(record.createdAt, 0),
-    updatedAt: numberOr(record.updatedAt, 0),
+    createdAt: finiteNumberOr(record.createdAt, 0),
+    updatedAt: finiteNumberOr(record.updatedAt, 0),
     completedAt: typeof record.completedAt === 'number' ? record.completedAt : null,
   };
 }
@@ -78,7 +78,7 @@ export function parseTodoList(raw: unknown): TodoItem[] {
  * @param list - 任意顺序的清单。
  * @returns 排好序的新数组。
  */
-export function sortTodoItems(list: readonly TodoItem[]): TodoItem[] {
+export function sortTodoItems<T extends TodoItem>(list: readonly T[]): T[] {
   return [...list].sort((a, b) => {
     if (a.done !== b.done) return a.done ? 1 : -1;
     if (a.done) return (b.completedAt ?? 0) - (a.completedAt ?? 0);

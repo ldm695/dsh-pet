@@ -24,6 +24,14 @@
 
 桥接协议要求写入 `version: 2` 和 `agents[]`。若桌宠应用日志提示忽略旧版桥接文件，请更新此 Codex 插件；旧版单状态文件不再兼容。
 
+## 源码组成
+
+| 文件 | 职责 |
+|---|---|
+| `hooks/bridge.cjs` | 接收 Codex 钩子输入，协调状态转换和心跳进程。 |
+| `hooks/bridge-storage.cjs` | 读取桥接快照、管理更新锁并执行原子写入。 |
+| `hooks/status-state.cjs` | 维护 Codex 会话/子代理状态映射与桥接协议投影。 |
+
 ## 本地安装
 
 先克隆本仓库，并在 Codex CLI 中把仓库根目录添加为本地 marketplace：

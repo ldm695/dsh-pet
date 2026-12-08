@@ -52,24 +52,15 @@
   }
 
   function initMountedSprites(mounted, pageHidden, staggerStartup = false) {
-    for (const s of mounted) {
-      s.setPageHidden(pageHidden);
-      const delay =
-        staggerStartup && !pageHidden ? Math.max(0, Math.min(5000, Number(CONFIG.stageStartDelays[s.pet.id]) || 0)) : 0;
-      const start = () => {
-        if (s.disposed || !sprites.includes(s)) return;
-        s.el.style.visibility = '';
-        if (s.pet.runtimeMemory?.sleeping === true && s.pet.runtimeMemory.sleepSet)
-          s.restoreSleep(s.pet.runtimeMemory.sleepSet);
-        else if (!pageHidden) s.playIdle();
-      };
-      if (delay > 0) {
-        s.el.style.visibility = 'hidden';
-        window.setTimeout(start, delay);
-      } else {
-        start();
-      }
-    }
+    window.__dshPetInitMountedSprites(
+      mounted,
+      pageHidden,
+      (sprite) =>
+        staggerStartup && !pageHidden
+          ? Math.max(0, Math.min(5000, Number(CONFIG.stageStartDelays[sprite.pet.id]) || 0))
+          : 0,
+      (sprite) => sprites.includes(sprite),
+    );
   }
 
   let stageLoadConfig = null;
@@ -662,6 +653,7 @@
     const keepGhostForSwap = !pageHidden && stageDragGhosts.has(payload.petId);
     if (!keepGhostForSwap) clearStageDragGhost(payload.petId);
     const sprite = new PetSprite(pet, { skipInitialPosition: true });
+    if (payload.groupingFadeIn === true) sprite.fadeInAfterGrouping();
     const initialAnim =
       payload.sleeping === true && payload.sleepSet?.loop
         ? payload.sleepSet.loop

@@ -1,14 +1,14 @@
 'use strict';
 
-const { BrowserWindow } = require('electron');
+const { liveSenderWindow } = require('./ipc-sender-window.js');
 
-function registerMenuWindowIpc({ ipcMain, screen, petWindows }) {
+function registerMenuWindowIpc({ ipcMain, BrowserWindow, screen, petWindows }) {
   const expandedBounds = new Map();
 
   ipcMain.handle('pet:menu-window-expand', (event) => {
     if (petWindows.isStageMode) return false;
-    const win = BrowserWindow.fromWebContents(event.sender);
-    if (!win || win.isDestroyed() || !screen || typeof screen.getDisplayMatching !== 'function') return false;
+    const win = liveSenderWindow(BrowserWindow, event);
+    if (!win || !screen || typeof screen.getDisplayMatching !== 'function') return false;
     if (expandedBounds.has(win.id)) return true;
     const bounds = win.getContentBounds();
     const area = screen.getDisplayMatching(bounds)?.workArea;
@@ -29,8 +29,8 @@ function registerMenuWindowIpc({ ipcMain, screen, petWindows }) {
 
   ipcMain.handle('pet:menu-window-restore', (event) => {
     if (petWindows.isStageMode) return false;
-    const win = BrowserWindow.fromWebContents(event.sender);
-    if (!win || win.isDestroyed()) return false;
+    const win = liveSenderWindow(BrowserWindow, event);
+    if (!win) return false;
     const bounds = expandedBounds.get(win.id);
     if (!bounds) return false;
     expandedBounds.delete(win.id);

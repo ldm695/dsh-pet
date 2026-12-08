@@ -13,6 +13,9 @@
   "icon": "icon.png",
   "files": [
     "index.js",
+    "bridge-writer.js",
+    "state.js",
+    "notifications.js",
     "client.js",
     "cordis.patch.yml",
     "icon.png",

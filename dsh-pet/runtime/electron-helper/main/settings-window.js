@@ -2,8 +2,9 @@
 
 const path = require('node:path');
 const { BrowserWindow } = require('electron');
-const { fetchStandaloneAiReady } = require('./standalone-ai-status.js');
-const { clampWindowToActiveDisplays } = require('./display-topology-guard.js');
+const { fetchStandaloneAiReady } = require('./standalone-ai-readiness.js');
+const { clampWindowToActiveDisplays } = require('./display-geometry.js');
+const { liveSenderWindow } = require('./ipc-sender-window.js');
 
 function appIconPath() {
   const iconPath =
@@ -60,8 +61,7 @@ function createStandaloneSettingsWindowController({
   }
 
   function isSender(event) {
-    const win = BrowserWindow.fromWebContents(event.sender);
-    return Boolean(win && settingsWindow === win && !win.isDestroyed());
+    return settingsWindow === liveSenderWindow(BrowserWindow, event);
   }
 
   function resolveAuthenticatedTarget(url, intent, authenticatedUrl = getAuthenticatedUrl()) {

@@ -7,6 +7,7 @@ const source = readFileSync(
   new URL('../../runtime/electron-helper/sprite/headless-hidden.js', import.meta.url),
   'utf8',
 );
+const motionSource = readFileSync(new URL('../../runtime/electron-helper/sprite/motion.js', import.meta.url), 'utf8');
 
 function harness() {
   const timers = new Map<number, { fn: () => void; due: number }>();
@@ -44,6 +45,7 @@ function harness() {
     Math,
   };
   runInNewContext(source, context);
+  runInNewContext(motionSource, context);
   return {
     PetSprite,
     timers,
@@ -127,6 +129,7 @@ describe('headless hidden performance', () => {
       pos: { x: 300, y: 200 },
       halfW: 100,
       halfH: 50,
+      sendBounds() {},
       activeMoveState: {
         startRatio: 0.1,
         startYRatio: 0.5,
@@ -220,6 +223,13 @@ describe('headless hidden performance', () => {
       headlessRoute: {
         startRatio: 0.1,
         startYRatio: 0.5,
+        headlessStartRatio: 0.4,
+        headlessStartYRatio: 0.5,
+        headlessVirtualStartSec: 0,
+        headlessTotalDurationSec: 3,
+        headlessDurationMs: 3000,
+        origLeadSec: 1,
+        origTailSec: 2,
         targetRatio: 0.7,
         targetYRatio: 0.5,
         anim: 'walk-old',
@@ -232,6 +242,12 @@ describe('headless hidden performance', () => {
       },
       currentCenterX: () => 400,
       currentCenterY: () => 250,
+      pos: { x: 300, y: 200 },
+      halfW: 100,
+      halfH: 50,
+      sendBounds(x: number, y: number) {
+        this.pos = { x, y };
+      },
       switchTo: (...args: unknown[]) => calls.push(args),
     });
     sprite.leaveHeadlessHidden();
