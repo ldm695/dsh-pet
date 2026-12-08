@@ -105,8 +105,8 @@ jobs:
       - name: 检查发行文件
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $zip = "dist-app/public/DSH-Pet-$version-win-x64.zip"
-          $exe = "dist-app/public/DSH-Pet-$version-win-x64.exe"
+          $zip = "dist-app/standalone/public/DSH-Pet-$version-win-x64.zip"
+          $exe = "dist-app/standalone/public/DSH-Pet-$version-win-x64.exe"
           foreach ($path in @($zip, $exe)) {
             if (-not (Test-Path $path)) { Write-Error "找不到发行文件：$path"; exit 1 }
           }
@@ -119,8 +119,8 @@ jobs:
         with:
           name: DSH-Pet-${{ github.ref_name }}
           path: |
-            dsh-pet/dist-app/public/DSH-Pet-*.zip
-            dsh-pet/dist-app/public/DSH-Pet-*.exe
+            dsh-pet/dist-app/standalone/public/DSH-Pet-*.zip
+            dsh-pet/dist-app/standalone/public/DSH-Pet-*.exe
           retention-days: 7
           if-no-files-found: error
 
@@ -144,6 +144,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $zip = "dist-app/public/DSH-Pet-$version-win-x64.zip"
-          $exe = "dist-app/public/DSH-Pet-$version-win-x64.exe"
+          $zip = "dist-app/standalone/public/DSH-Pet-$version-win-x64.zip"
+          $exe = "dist-app/standalone/public/DSH-Pet-$version-win-x64.exe"
           gh release upload $env:TAG $zip $exe --clobber

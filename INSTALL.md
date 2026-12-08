@@ -106,11 +106,11 @@ npm run ensure:electron   # 首次：解析本机 Electron 解压目录（没有
 npm run dist:public       # 大众版：解包目录、ZIP 和便携 EXE
 ```
 
-大众版产物位于 `dist-app/public/`，包括 `win-unpacked/`、版本化 ZIP 和便携 EXE，可用于公开发行。
+大众版独立程序产物位于 `dist-app/standalone/public/`，包括 `win-unpacked/`、版本化 ZIP 和便携 EXE，可用于公开发行。
 
 - 本机找不到 Electron 解压目录时 `dist` 会直接失败并提示先跑 `ensure:electron`（可用 `DSH_PET_ELECTRON_DIST` 指向现成目录）；CI 里设 `DSH_PET_ALLOW_ELECTRON_DOWNLOAD=1` 让它自行下载。
 - `.github/workflows/release-app.yml` 由 `v*` tag 触发，校验标签与 `package.json` 版本一致，并将大众版 ZIP 和便携 EXE 上传到该标签对应的 Release。
-- Web/Desktop 插件可用 `npm run pack:web:public` 生成 `.tgz`；工作状态桥接插件的四种 Harness 版本由 `node scripts/package-bridge-plugin-variants.mjs` 构建。
+- Web/Desktop 插件可用 `npm run pack:web:public` 生成 `.tgz`。
 
 ### 能力边界
 

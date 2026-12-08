@@ -17,8 +17,6 @@ export default tseslint.config(
       'runtime/**',
       'node_modules/**',
       'local-only/**',
-      'release/**',
-      'bridge-plugins/**',
     ],
   },
   js.configs.recommended,

@@ -1,9 +1,0 @@
-{
-  "name": "dsh-pet-work-status-bridge-claude-code",
-  "displayName": "DSH Pet Work Status Bridge",
-  "version": "0.3.0-claude-code.2",
-  "description": "同步 Claude Code 会话与并行子代理的工作状态到 DSH Pet 桌宠。",
-  "author": {
-    "name": "Leonardus MA"
-  }
-}

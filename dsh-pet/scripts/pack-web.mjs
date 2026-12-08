@@ -14,7 +14,7 @@ const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const webDependencies = ['@andresaya/edge-tts', 'koffi', 'zod'];
 
 const sourceManifest = JSON.parse(await readFile(join(projectRoot, 'package.json'), 'utf8'));
-const artifactRoot = join(projectRoot, 'release', 'web-plugin', 'public');
+const artifactRoot = join(projectRoot, 'dist-app', 'web-plugin', 'public');
 const stageRoot = await mkdtemp(join(tmpdir(), 'dsh-pet-web-public-'));
 
 try {

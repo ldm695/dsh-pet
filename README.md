@@ -2,12 +2,12 @@
 
 本仓库维护 **DSH Pet Fork**：基于 [PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet) 的独立开发版本，包含持续维护的桌面端、Web 插件和 Standalone 改进。上游项目与本 Fork 的发行内容可能不同。
 
-- 面向公开用户的桌宠插件、独立程序和工作状态桥接插件发布在本仓库的 [GitHub Releases](https://github.com/ldm695/dsh-pet/releases)。
+- 面向公开用户的桌宠插件和独立程序发布在本仓库的 [GitHub Releases](https://github.com/ldm695/dsh-pet/releases)。
 - npm 上的 `dsh-pet` 是上游包；安装它不会获得本 Fork 尚未合并或发布的改动。Fork 版本的安装方式见[安装指南](INSTALL.md)。
 
 ## 公开发行版
 
-[GitHub Releases](https://github.com/ldm695/dsh-pet/releases) 提供 DSH Pet 插件、独立程序，以及 DSH、Codex、Claude Code 和 Antigravity 的工作状态桥接插件。独立程序提供 ZIP 解压包和便携 EXE；桌宠插件提供 DSH 可安装的 `.tgz` 包。
+[GitHub Releases](https://github.com/ldm695/dsh-pet/releases) 提供 DSH Pet 插件和独立程序。独立程序提供 ZIP 解压包和便携 EXE；桌宠插件提供 DSH 可安装的 `.tgz` 包。
 
 下载和安装步骤见[安装指南](INSTALL.md)，最新版本请查看 [GitHub Releases](https://github.com/ldm695/dsh-pet/releases/latest)。
 

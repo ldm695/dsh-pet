@@ -1,7 +1,0 @@
-{
-  "name": "dsh-pet-work-status-bridge",
-  "displayName": "DSH Pet Work Status Bridge",
-  "description": "同步 Antigravity 对话的工作状态到 DSH Pet 桌宠，不更改工具权限。",
-  "version": "0.3.0-antigravity",
-  "logo": "assets/logo.png"
-}

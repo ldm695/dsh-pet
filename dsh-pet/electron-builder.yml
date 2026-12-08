@@ -4,7 +4,7 @@ executableName: DSH Pet
 copyright: dsh-pet contributors
 
 directories:
-  output: dist-app/public
+  output: dist-app/standalone/public
   buildResources: build-resources
 
 extraMetadata:
