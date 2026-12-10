@@ -55,10 +55,7 @@ const { dshHomeDir, resolveUserDataDir } = require('./main/user-data.js');
 const { MoveTargets } = require('./shared-core.js');
 const { registerMoveCoordinator } = require('./main/move-coordinator.js');
 const { createWorkStatusAssignments } = require('./main/work-status.js');
-const {
-  createControlHandoffNotifier,
-  registerDshNotificationIpc,
-} = require('./main/notifications.js');
+const { registerDshNotificationIpc } = require('./main/notifications.js');
 const { createStatePoller } = require('./main/state-poller.js');
 const {
   DEFAULT_CONFIG_URL,
@@ -84,13 +81,16 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 // 手动 start-desktop 流同理，BRIDGE 模式则由宿主决定能否退（见 startTray 的 quitApp）。
 const APP_MODE = process.env.DSH_PET_APP_MODE === '1';
 const APP_DISPLAY_NAME = process.env.DSH_PET_DISPLAY_NAME || 'DSH Pet';
+const APP_USER_MODEL_ID =
+  process.env.DSH_PET_APP_USER_MODEL_ID ||
+  (APP_MODE ? 'cloud.pc2005.dsh-pet.ldm' : 'cloud.pc2005.dsh-pet.desktop-helper');
 // 只供同进程应用自己的请求使用，绝不出现在渲染端地址或日志里。
 const APP_TOKEN = APP_MODE ? process.env.DSH_PET_APP_TOKEN : undefined;
 app.setName('dsh-pet-electron-helper');
 // Windows 任务栏分组：不设 AppUserModelID 时窗口归到 electron.exe 名下，任务栏按钮意外出现就显示
 // Electron 默认图标。必须在 ready 之前调用。
 if (process.platform === 'win32') {
-  app.setAppUserModelId(process.env.DSH_PET_APP_USER_MODEL_ID || 'cloud.pc2005.dsh-pet.ldm');
+  app.setAppUserModelId(APP_USER_MODEL_ID);
 }
 // 应用模式只改数据目录、不改应用名：共用同一个 userData 时两个 Chromium 进程会抢同一份 profile 互踢。
 if (APP_MODE) {
@@ -206,19 +206,10 @@ const PET_ROUTE = '/dsh-pet-7340';
 const ORIGIN = new URL(process.env.DSH_PET_CONFIG_URL || DEFAULT_CONFIG_URL).origin;
 const TRAY_PLATFORM = trayPlatform(process.platform);
 let restartAppForConfigChange = () => app.quit();
-// Helper 随宿主结束时，由仍存活的控制端把上一个控制来源传给新 Helper。
-let previousControlAuthority =
-  ['web', 'desktop', 'standalone'].includes(process.env.DSH_PET_CONTROL_HANDOFF_FROM)
-    ? { surface: process.env.DSH_PET_CONTROL_HANDOFF_FROM }
-    : null;
-const controlHandoffNotifier = createControlHandoffNotifier(Notification);
-
 /** 单一桌宠运行实例：宿主请求经本机 IPC 转发到当前最高优先级控制端。 */
 const controlHub = createControlHub({
   home: dshHomeDir(),
   onAuthorityChange: (authority) => {
-    controlHandoffNotifier.notify(previousControlAuthority, authority);
-    previousControlAuthority = authority;
     if (tray) void tray.refresh();
     if (traySettings) traySettings.setAuthority(controlHub.getAuthority());
     for (const win of petWindows?.uniqueWindows?.() ?? []) {
@@ -593,7 +584,6 @@ app.whenReady().then(async () => {
 // 退出时销毁托盘图标：不销毁会在 Windows 通知区留下「幽灵图标」（鼠标划过才消失）。
 // 宿主改 display 时是 SIGTERM/SIGKILL 硬杀，Windows 上拦不到，所以这条只覆盖优雅退出。
 app.on('before-quit', () => {
-  controlHandoffNotifier.dispose();
   hostLiveness.dispose();
   statePoller?.stop();
   workStatusAssignments?.dispose();

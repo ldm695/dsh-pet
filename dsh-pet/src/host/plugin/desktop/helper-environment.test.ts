@@ -9,8 +9,6 @@ describe('Desktop Helper 启动环境映射', () => {
     openTarget: 'web' as const,
     displayName: 'DSH Web',
     appIcon: 'C:/profile/dsh-pet/assets/plugin-icon.png',
-    notificationIcon: 'C:/profile/dsh-pet/assets/tray.ico',
-    handoffFromSurface: null,
     standaloneFallback: false,
     pets: [{ id: 'main', size: 462 }],
     displayPriority: 'always-on-top',
@@ -25,7 +23,6 @@ describe('Desktop Helper 启动环境映射', () => {
       DSH_PET_OPEN_TARGET: 'web',
       DSH_PET_DISPLAY_NAME: 'DSH Web',
       DSH_PET_APP_ICON: base.appIcon,
-      DSH_PET_NOTIFICATION_ICON: base.notificationIcon,
       DSH_PET_SCALE: '1',
       DSH_PET_BRIDGE: '1',
       DSH_PET_PETS: '[{"id":"main","size":462}]',
@@ -35,15 +32,13 @@ describe('Desktop Helper 启动环境映射', () => {
     });
   });
 
-  it('保留前任控制端来源和降级运行标记', () => {
+  it('保留独立运行降级标记', () => {
     const env = createHelperEnvironment({
       ...base,
       openTarget: 'standalone',
-      handoffFromSurface: 'standalone',
       standaloneFallback: true,
     });
 
-    assert.equal(env.DSH_PET_CONTROL_HANDOFF_FROM, 'standalone');
     assert.equal(env.DSH_PET_IN_PROCESS, undefined);
     assert.equal(env.DSH_PET_APP_MODE, '0');
   });

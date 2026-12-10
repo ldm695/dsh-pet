@@ -96,8 +96,6 @@ export function createDesktopSpawn(deps: DesktopSpawnInput) {
   let controlClient: ControlClient | undefined;
   let resolvedElectronPath: string | undefined;
   let standaloneFallback = false;
-  let handoffFromSurface: ControlSurface | null = null;
-  let handoffHelperEnv: Record<string, string | undefined> | undefined;
   let existingRuntimeBackoffUntil = 0;
 
   const inProcessHost = process.env.DSH_PET_IN_PROCESS === '1';
@@ -114,7 +112,6 @@ export function createDesktopSpawn(deps: DesktopSpawnInput) {
   const packageIcon =
     process.env.DSH_PET_APP_ICON ||
     (typeof packageMetadata.icon === 'string' ? join(PACKAGE_ROOT, packageMetadata.icon) : '');
-  const packageNotificationIcon = join(PACKAGE_ROOT, 'assets', 'tray.ico');
   const startExternalRuntime = (standalone = false): void => {
     if (helper || electronEnsure || disposed || desktopHelperDisabled) return;
     if (!standalone && Date.now() < existingRuntimeBackoffUntil) return;
@@ -152,12 +149,6 @@ export function createDesktopSpawn(deps: DesktopSpawnInput) {
       appMode: surface === 'standalone',
       settingsUrl: siteUrl,
       trayIconPath: packageIcon,
-      onAuthorityChange: (authority) => {
-        if (!authority?.surface || !handoffFromSurface) return;
-        handoffFromSurface = null;
-        if (handoffHelperEnv) delete handoffHelperEnv.DSH_PET_CONTROL_HANDOFF_FROM;
-        handoffHelperEnv = undefined;
-      },
       bridgeHandler: async (req) => {
         const result = await getHandlePetRoute()(
           req.url ?? '/',
@@ -178,9 +169,8 @@ export function createDesktopSpawn(deps: DesktopSpawnInput) {
       onRuntimeUnavailable: () => {
         if (surface !== 'standalone') startExternalRuntime();
       },
-      onRuntimeLost: (authority) => {
+      onRuntimeLost: () => {
         existingRuntimeBackoffUntil = 0;
-        handoffFromSurface = authority?.surface ?? null;
         if (surface === 'standalone') startExternalRuntime(true);
       },
       ...(onConfigChanged ? { onConfigChanged } : {}),
@@ -241,8 +231,6 @@ export function createDesktopSpawn(deps: DesktopSpawnInput) {
       openTarget: surface === 'standalone' ? 'standalone' : resolveOpenTarget(siteUrl, isDesktopHost()),
       displayName,
       appIcon: packageIcon,
-      notificationIcon: packageNotificationIcon,
-      handoffFromSurface,
       standaloneFallback,
       pets: desktopPetList(),
       displayPriority: getDisplayPriority(),
@@ -256,7 +244,6 @@ export function createDesktopSpawn(deps: DesktopSpawnInput) {
               ? '1'
               : '0',
     });
-    handoffHelperEnv = handoffFromSurface ? helperEnv : undefined;
     helper = new HelperProcess(
       {
         electronPath,

@@ -7,8 +7,6 @@ interface HelperEnvironmentInput {
   openTarget: ControlSurface;
   displayName: string;
   appIcon: string;
-  notificationIcon: string;
-  handoffFromSurface: ControlSurface | null;
   standaloneFallback: boolean;
   pets: Array<{ id: string; size: number }>;
   displayPriority: string;
@@ -25,8 +23,6 @@ export function createHelperEnvironment(input: HelperEnvironmentInput): Record<s
     DSH_PET_OPEN_TARGET: input.openTarget,
     DSH_PET_DISPLAY_NAME: input.displayName,
     DSH_PET_APP_ICON: input.appIcon,
-    DSH_PET_NOTIFICATION_ICON: input.notificationIcon,
-    ...(input.handoffFromSurface ? { DSH_PET_CONTROL_HANDOFF_FROM: input.handoffFromSurface } : {}),
     DSH_PET_SCALE: '1',
     DSH_PET_BRIDGE: '1',
     ...(input.standaloneFallback ? { DSH_PET_IN_PROCESS: undefined, DSH_PET_APP_MODE: '0' } : {}),

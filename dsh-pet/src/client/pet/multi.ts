@@ -440,7 +440,10 @@ export function createPetMulti(
             key: p.id,
             visible: isWebVisible(p.display),
             delayMs: appearanceDelays[p.id] ?? 0,
-            render: (visibilityPhase, visibilityDelayMs) =>
+            render: (
+              visibilityPhase: 'appearing' | 'disappearing' | null,
+              visibilityDelayMs: number,
+            ) =>
               visibilityPhase === 'disappearing' || visibilityPhase === 'appearing' || visiblePetIds.has(p.id)
                 ? h(Card, {
                     cfg: p as RuntimePet,

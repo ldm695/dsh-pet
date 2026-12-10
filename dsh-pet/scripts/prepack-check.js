@@ -70,7 +70,6 @@ const required = [
   'runtime/electron-helper/main/window-health-evaluation.js', // 桌面模式单窗健康纯判定
   'runtime/electron-helper/main/work-status.js', // 桌面模式多宠工作状态 1v1 分配协调（同上）
   'runtime/electron-helper/main/notifications.js', // 桌面模式独立 DSH 系统通知去重（同上）
-  'runtime/electron-helper/main/control-handoff-notification.js', // 控制端接管通知
   'runtime/electron-helper/main/dsh-notification-ipc.js', // DSH 工作事件通知 IPC
   'runtime/electron-helper/notification-revisions.js', // 桌面模式通知 revision 去重闸门（同上）
   'runtime/electron-helper/main/user-data.js', // 桌面模式 userData 回退决策（main.js require，缺了会启动即崩）
@@ -194,10 +193,10 @@ const characterFile = 'assets/main-character.png';
 if (Array.isArray(pkg.files) && pkg.files.includes(characterFile)) ok(`files includes ${characterFile}`);
 else fail(`package.json files must include ${characterFile} (character reference would not ship)`);
 
-const notificationIconFile = 'assets/tray.ico';
-if (Array.isArray(pkg.files) && pkg.files.includes(notificationIconFile) && existsSync(join(ROOT, notificationIconFile))) {
-  ok(`Windows notification icon present (${notificationIconFile})`);
-} else fail(`package must include ${notificationIconFile} (Windows notification identity would use Electron icon)`);
+const trayIconFile = 'assets/tray.ico';
+if (Array.isArray(pkg.files) && pkg.files.includes(trayIconFile) && existsSync(join(ROOT, trayIconFile))) {
+  ok(`Windows tray icon present (${trayIconFile})`);
+} else fail(`package must include ${trayIconFile} (Windows tray icon would fall back to the app icon)`);
 
 // 估算将进包的总大小：跳过 node_modules、.git、脚本、母版目录与 preview，
 // 以及未声明进 package.json files 的本地待采用素材目录（如 assets/webm-2x），
