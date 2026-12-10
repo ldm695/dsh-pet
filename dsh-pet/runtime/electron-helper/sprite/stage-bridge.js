@@ -369,6 +369,7 @@ Object.assign(PetSprite.prototype, {
     const payload = {
       petId: this.pet.id,
       groupingFadeIn: this._groupingFadeIn === true,
+      appearanceDelayMs: Math.max(0, Number(this._groupingAppearanceDelayMs) || 0),
       targetDisplayIndex,
       pos: { x: this.pos.x, y: this.pos.y },
       customPos: this.customPos ? { rx: this.customPos.rx, ry: this.customPos.ry } : null,

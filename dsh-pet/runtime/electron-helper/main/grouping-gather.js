@@ -1,7 +1,12 @@
 'use strict';
 
 /** 承担桌面聚集操作：解析中心、规划安全落点并通知宠物窗口。 */
-const { groupingTopologySignature, isGroupingMovementAllowed, planGroupingLayout } = require('../shared-core.js');
+const {
+  createPetAppearanceStagger,
+  groupingTopologySignature,
+  isGroupingMovementAllowed,
+  planGroupingLayout,
+} = require('../shared-core.js');
 const { areaAtOrNearest } = require('./group-center-geometry.js');
 const { sendToWindow, uniquePetWindows } = require('./window-send.js');
 
@@ -72,7 +77,8 @@ function createGroupingGatherer({ petWindows, getGroupingCenter, getDesktopPets,
       blocked,
     );
     if (!points) return { ok: false, reason: 'no-layout' };
-    const payload = { points, durationMs: 260 };
+    const appearanceDelays = createPetAppearanceStagger(points.map((point) => point.id));
+    const payload = { points, durationMs: 260, appearanceDelays };
     for (const win of uniquePetWindows(petWindows)) sendToWindow(win, 'pet:grouping-gather', payload);
     return { ok: true, moved: points.length };
   };

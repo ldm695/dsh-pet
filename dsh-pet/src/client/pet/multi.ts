@@ -55,6 +55,8 @@ import { jumpToSession, notifyFromFrame } from '../notify.ts';
 import { speakWorkStatus } from '../voice-notify.ts';
 import { STATE_FALLBACK_MS, STATE_WAIT_MS } from './timings.ts';
 import { MoveTargets } from '../../shared/move-targets.ts';
+import { createPetAppearanceStagger } from '../../shared/pet-visibility.ts';
+import { createPetVisibilityGate } from './visibility-gate.ts';
 
 /**
  * 造多开容器。
@@ -68,11 +70,14 @@ export function createPetMulti(
   Card: FunctionComponent<PetCardProps>,
 ): () => ReactNode {
   const { h, useState, useEffect, useRef } = rt;
+  const PetVisibilityGate = createPetVisibilityGate(rt);
 
   return function PetMulti() {
     const [pets, setPets] = useState<Pet[]>([]);
     const [ready, setReady] = useState(false);
     const runtimeMemoryRef = useRef<Record<string, RuntimePet['runtimeMemory']>>({});
+    const visiblePetIdsRef = useRef<Set<string>>(new Set());
+    const [appearanceDelays, setAppearanceDelays] = useState<Record<string, number>>({});
     // 碰撞站场：每只 PetCard 注册槽位，纯 ref 同步，不触发重渲染。
     const arenaRef = useRef<{ slots: Record<string, PetCollisionSlot> }>({ slots: {} });
     const moveTargetsRef = useRef<MoveTargets | null>(null);
@@ -151,6 +156,12 @@ export function createPetMulti(
           ...pet,
           runtimeMemory: runtimeMemoryRef.current[pet.id],
         }));
+        const nextVisiblePetIds = new Set(
+          flattened.filter((pet) => isWebVisible(pet.display)).map((pet) => pet.id),
+        );
+        const newlyVisibleIds = [...nextVisiblePetIds].filter((id) => !visiblePetIdsRef.current.has(id));
+        setAppearanceDelays(createPetAppearanceStagger(newlyVisibleIds));
+        visiblePetIdsRef.current = nextVisiblePetIds;
         petBridge.current = flattened;
         // 「添加宠物」模板取 main 条目的 pets[0]。
         petBridge.template = Array.isArray(main.pets) ? ((main.pets as Pet[])[0] ?? undefined) : undefined;
@@ -223,6 +234,7 @@ export function createPetMulti(
 
     // overlay 只渲染 display 为 web 或 both 的宠物。
     const visiblePets = pets.filter((p) => isWebVisible(p.display));
+    const visiblePetIds = new Set(visiblePets.map((pet) => pet.id));
 
     // 统一轮询 /state：每个叶子 = { counter, data }，首拉只记基线，之后 counter 变化才分发。
     // 说话等命令与宠物开关无关，所以不为功能开关裁剪轮询。
@@ -421,38 +433,47 @@ export function createPetMulti(
     }, [ready]);
 
     return ready
-      ? visiblePets.map((p) => {
+      ? pets.map((p) => {
           // 未启用工作状态联动：在分发处就断掉，下游（动画恢复、播完判定、气泡）不必各判一次。
           const workOn = p.workStatusEnabled;
-          return h(Card, {
+          return h(PetVisibilityGate, {
             key: p.id,
-            cfg: p as RuntimePet,
-            balance,
-            balanceTick,
-            balanceNoticeTick,
-            balanceManual,
-            balancePetId,
-            // 环境是机器级一份：只有 petId 对得上的那只宠物收到，其余传 undefined 不弹气泡
-            env: env !== null && env.petId === p.id ? env : undefined,
-            envTick,
-            workStatus: workOn ? workStatus : null,
-            workStatusTick: workOn ? workStatusTick : 0,
-            onFocusSession: jumpToSession,
-            say: sayRef.current[p.id],
-            sayTick,
-            animCue: animCueRef.current[p.id],
-            animCueTick,
-            posCue: posCueRef.current[p.id],
-            posCueTick,
-            throwCue: throwCueRef.current[p.id],
-            throwCueTick,
-            lock: lockRef.current[p.id],
-            lockTick,
-            sleep: sleepRef.current[p.id],
-            sleepTick,
-            menuItemsRef,
-            arena: arenaRef,
-            moveTargets: moveTargetsRef.current,
+            visible: isWebVisible(p.display),
+            delayMs: appearanceDelays[p.id] ?? 0,
+            render: (visibilityPhase, visibilityDelayMs) =>
+              visibilityPhase === 'disappearing' || visibilityPhase === 'appearing' || visiblePetIds.has(p.id)
+                ? h(Card, {
+                    cfg: p as RuntimePet,
+                    visibilityPhase: visibilityPhase ?? undefined,
+                    visibilityDelayMs,
+                    balance,
+                    balanceTick,
+                    balanceNoticeTick,
+                    balanceManual,
+                    balancePetId,
+                    // 环境是机器级一份：只有 petId 对得上的那只宠物收到，其余传 undefined 不弹气泡
+                    env: env !== null && env.petId === p.id ? env : undefined,
+                    envTick,
+                    workStatus: workOn ? workStatus : null,
+                    workStatusTick: workOn ? workStatusTick : 0,
+                    onFocusSession: jumpToSession,
+                    say: sayRef.current[p.id],
+                    sayTick,
+                    animCue: animCueRef.current[p.id],
+                    animCueTick,
+                    posCue: posCueRef.current[p.id],
+                    posCueTick,
+                    throwCue: throwCueRef.current[p.id],
+                    throwCueTick,
+                    lock: lockRef.current[p.id],
+                    lockTick,
+                    sleep: sleepRef.current[p.id],
+                    sleepTick,
+                    menuItemsRef,
+                    arena: arenaRef,
+                    moveTargets: moveTargetsRef.current,
+                  })
+                : null,
           });
         })
       : null;

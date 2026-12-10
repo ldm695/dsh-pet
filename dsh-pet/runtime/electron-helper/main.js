@@ -359,7 +359,7 @@ async function runApplyDesktopConfig({ reloadUnchanged = true } = {}) {
   process.env.DSH_PET_DISPLAY_PRIORITY = priority;
   displayPriority.setPriority(priority);
   if (reloadUnchanged) await petWindows.flushPoses();
-  const applied = petWindows.reconcile(pets, { reloadUnchanged });
+  const applied = await petWindows.reconcile(pets, { reloadUnchanged });
   await petWindows.waitForRendererReady?.();
   if (!wasCombined && activeGroupingConfig.groupingEnabled === true && activeGroupingConfig.confineToScreen === true) {
     const center = await traySettings?.ensureGroupingCenter?.({
@@ -394,7 +394,7 @@ async function applySavedDesktopConfig() {
 if (process.env.DSH_PET_IN_PROCESS === '1') {
   globalThis.__dshPetSetDisplayPriority = (priority) => displayPriority.setPriority(priority);
   globalThis.__dshPetRebuildUi = async () => {
-    petWindows.reconcile();
+    await petWindows.reconcile();
     await tray.refresh();
   };
 }

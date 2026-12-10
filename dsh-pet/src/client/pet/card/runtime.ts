@@ -350,6 +350,8 @@ export function createCardRuntime(rt: PetRuntime) {
     );
 
     return {
+      visibilityPhase: props.visibilityPhase,
+      visibilityDelayMs: props.visibilityDelayMs,
       // 气泡单槽：四种气泡共用同一套定位，按优先级只挂一个。
       bubble: bubbles.node(),
       corner,

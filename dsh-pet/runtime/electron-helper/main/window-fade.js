@@ -9,7 +9,8 @@
  * @module dsh-pet/runtime/electron-helper/main/window-fade
  */
 
-const TRAY_HIDE_FADE_MS = 220;
+const { PET_VISIBILITY_FADE_MS } = require('../shared-core.js');
+const TRAY_HIDE_FADE_MS = PET_VISIBILITY_FADE_MS;
 const FADE_FRAME_MS = 16;
 
 function canFade(win, platform) {
@@ -93,7 +94,10 @@ function animateWindowOpacity(
  * @param options - 测试可覆盖的平台、时长与继续判定。
  * @returns 窗口实际执行完淡出时为 true。
  */
-function fadeOutWindow(win, { platform = process.platform, durationMs = TRAY_HIDE_FADE_MS, shouldContinue } = {}) {
+function fadeOutWindow(
+  win,
+  { platform = process.platform, durationMs = TRAY_HIDE_FADE_MS, shouldContinue } = {},
+) {
   return animateWindowOpacity(win, {
     platform,
     durationMs,
@@ -113,15 +117,24 @@ function fadeOutWindow(win, { platform = process.platform, durationMs = TRAY_HID
  */
 function fadeInWindow(
   win,
-  { platform = process.platform, durationMs = TRAY_HIDE_FADE_MS, targetOpacity = 1, shouldContinue } = {},
+  { platform = process.platform, durationMs = TRAY_HIDE_FADE_MS, targetOpacity = 1, delayMs = 0, shouldContinue } = {},
 ) {
-  return animateWindowOpacity(win, {
-    platform,
-    durationMs,
-    targetOpacity,
-    direction: 'in',
-    resolveOnDestroy: false,
-    shouldContinue,
+  const start = () =>
+    animateWindowOpacity(win, {
+      platform,
+      durationMs,
+      targetOpacity,
+      direction: 'in',
+      resolveOnDestroy: false,
+      shouldContinue,
+    });
+  const delay = Math.max(0, Number(delayMs) || 0);
+  if (delay === 0) return start();
+  return new Promise((resolve) => {
+    setTimeout(() => {
+      if (!win || win.isDestroyed()) return resolve(false);
+      resolve(start());
+    }, delay);
   });
 }
 

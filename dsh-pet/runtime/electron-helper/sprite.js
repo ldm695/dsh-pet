@@ -104,6 +104,7 @@ class PetSprite {
     this.stopHeadlessHidden?.();
     this.stopMove();
     this.clearAdoptGhost?.();
+    this.cancelVisibilityTransition?.();
     for (const v of [this.videoA, this.videoB]) {
       if (!v) continue;
       v.onended = null;

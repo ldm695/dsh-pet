@@ -613,6 +613,9 @@ function createStageWindows({
 
   function reconcilePetWindows(pets = petsFromEnv(), { reloadUnchanged = true } = {}) {
     const prevIds = new Set(currentPets.map((p) => p.id));
+    const newlyAddedPets = pets.filter((pet) => !prevIds.has(pet.id));
+    const appearanceDelays = createStartupStagger(newlyAddedPets);
+    const reloadDelays = reloadUnchanged ? createStartupStagger(pets) : null;
     currentPets = pets;
     if (pets.length === 0) {
       closeAllPetWindows();
@@ -622,13 +625,14 @@ function createStageWindows({
       pets.some((p) => !prevIds.has(p.id)) || [...prevIds].some((id) => !pets.some((p) => p.id === id));
     const primaryWin = syncStageWindowsForDisplays({
       pets,
+      hotAddNew: newlyAddedPets.length > 0,
       onExistingWindow: ({ win, display, displayId, index, primaryId, geo, scale }) => {
         if (reloadUnchanged) {
           readyStageWindows.delete(win.id);
           pendingStageAdopts.delete(win.id);
           win
             .loadFile(path.join(helperDir, 'index.html'), {
-              query: stageQuery(display, index, primaryId, geo, scale, pets),
+              query: stageQuery(display, index, primaryId, geo, scale, pets, false, reloadDelays),
             })
             .catch((error) => {
               if (isAbortedNavigationError(error)) return;
@@ -644,6 +648,7 @@ function createStageWindows({
           sendToWindow(win, 'pet:stage-sync-pets', {
             petIds: pets.map((p) => p.id),
             adoptOrphanIds: [],
+            ...(newlyAddedPets.length > 0 ? { appearanceDelays: Object.fromEntries(appearanceDelays) } : {}),
           });
         }
       },
@@ -694,8 +699,13 @@ function createStageWindows({
     }
     if (pendingForWin && pendingForWin.size > 0) {
       pendingStageAdopts.delete(win.id);
-      for (const payload of pendingForWin.values()) {
-        sendToWindow(win, 'pet:stage-adopt', payload);
+      const pendingPayloads = [...pendingForWin.values()];
+      const appearanceDelays = createStartupStagger(pendingPayloads.map((payload) => ({ id: payload.petId })));
+      for (const payload of pendingPayloads) {
+        sendToWindow(win, 'pet:stage-adopt', {
+          ...payload,
+          appearanceDelayMs: appearanceDelays.get(payload.petId) || 0,
+        });
       }
     }
   }
@@ -841,8 +851,9 @@ function createStageWindows({
 
   function restorePetOpacity(ids) {
     if (!Array.isArray(ids) || ids.length === 0) return;
+    const appearanceDelays = Object.fromEntries(createStartupStagger(ids.map((id) => ({ id }))));
     for (const win of uniqueStageWindows()) {
-      sendToWindow(win, 'pet:stage-fade-pets', { ids, fadeOut: false });
+      sendToWindow(win, 'pet:stage-fade-pets', { ids, fadeOut: false, appearanceDelays });
     }
   }
 

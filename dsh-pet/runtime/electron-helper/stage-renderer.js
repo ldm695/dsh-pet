@@ -51,19 +51,27 @@
       : CONFIG.primaryIndex;
   }
 
-  function initMountedSprites(mounted, pageHidden, staggerStartup = false) {
+  function initMountedSprites(mounted, pageHidden, staggerStartup = false, appearanceDelays = null) {
+    const generatedDelays =
+      staggerStartup && !appearanceDelays
+        ? S.createPetAppearanceStagger(mounted.map((sprite) => sprite.pet.id))
+        : {};
     window.__dshPetInitMountedSprites(
       mounted,
       pageHidden,
-      (sprite) =>
-        staggerStartup && !pageHidden
-          ? Math.max(0, Math.min(5000, Number(CONFIG.stageStartDelays[sprite.pet.id]) || 0))
-          : 0,
+      (sprite) => {
+        if (!staggerStartup || pageHidden) return 0;
+        const id = sprite.pet.id;
+        const configured = CONFIG.stageStartDelays[id];
+        const delay = appearanceDelays?.[id] ?? configured ?? generatedDelays[id] ?? 0;
+        return Math.max(0, Math.min(S.PET_VISIBILITY_STAGGER_MAX_MS, Number(delay) || 0));
+      },
       (sprite) => sprites.includes(sprite),
     );
   }
 
   let stageLoadConfig = null;
+  let stageSyncQueue = Promise.resolve();
   let stageInteractiveState = null;
   let stageRegionRaf = null;
   let stageRegionTimer = null;
@@ -653,7 +661,6 @@
     const keepGhostForSwap = !pageHidden && stageDragGhosts.has(payload.petId);
     if (!keepGhostForSwap) clearStageDragGhost(payload.petId);
     const sprite = new PetSprite(pet, { skipInitialPosition: true });
-    if (payload.groupingFadeIn === true) sprite.fadeInAfterGrouping();
     const initialAnim =
       payload.sleeping === true && payload.sleepSet?.loop
         ? payload.sleepSet.loop
@@ -734,47 +741,60 @@
     }
     if (Number(payload.lockExpiresAt) > Date.now()) {
       sprite.setLock({ locked: true, expiresAt: Number(payload.lockExpiresAt) });
-    } else if (payload.sleeping === true && payload.sleepSet) {
-      sprite.restoreSleep(payload.sleepSet);
-    } else if (payload.posMove && Number.isFinite(payload.posMove.rx) && Number.isFinite(payload.posMove.ry)) {
-      if (payload.anim && !pageHidden) sprite.switchTo(payload.anim, payload.once !== false);
-      sprite.moveToCenter(payload.posMove.rx, payload.posMove.ry, payload.posMove.mode, payload.posMove.duration || 0);
-    } else if (payload.throwState) {
-      const ts = payload.throwState;
-      if (payload.anim) sprite.switchTo(payload.anim, payload.once !== false);
-      else if (!pageHidden && sprite.animations.idle.length) sprite.playIdle();
-      sprite.startThrow(ts.x, ts.y, ts.vx, ts.vy);
-    } else if (payload.headlessRoute) {
-      const hr = payload.headlessRoute;
-      if (pageHidden) {
-        sprite.headlessHidden = true;
-        sprite.headlessRoute = { ...hr };
-        sprite.startHeadlessMoveDrive();
+    }
+    const startAdoptedState = () => {
+      if (Number(payload.lockExpiresAt) > Date.now()) return;
+      if (payload.sleeping === true && payload.sleepSet) {
+        sprite.restoreSleep(payload.sleepSet);
+      } else if (payload.posMove && Number.isFinite(payload.posMove.rx) && Number.isFinite(payload.posMove.ry)) {
+        if (payload.anim && !pageHidden) sprite.switchTo(payload.anim, payload.once !== false);
+        sprite.moveToCenter(payload.posMove.rx, payload.posMove.ry, payload.posMove.mode, payload.posMove.duration || 0);
+      } else if (payload.throwState) {
+        const ts = payload.throwState;
+        if (payload.anim) sprite.switchTo(payload.anim, payload.once !== false);
+        else if (!pageHidden && sprite.animations.idle.length) sprite.playIdle();
+        sprite.startThrow(ts.x, ts.y, ts.vx, ts.vy);
+      } else if (payload.headlessRoute) {
+        const hr = payload.headlessRoute;
+        if (pageHidden) {
+          sprite.headlessHidden = true;
+          sprite.headlessRoute = { ...hr };
+          sprite.startHeadlessMoveDrive();
+        } else {
+          sprite.startVisibleMoveFromHeadlessRoute(hr, { claimTarget: true, playbackId: hr.playbackId || null });
+        }
+      } else if (payload.activeMoveState || payload.pendingMove) {
+        const move = payload.activeMoveState || payload.pendingMove;
+        sprite.pendingMove = { ...move };
+        sprite.moveAnim = move.anim;
+        sprite.moveVertical = move.vertical === true;
+        if (!move.outroOnly) sprite.beginMoveTarget(move.targetRatio, move.targetYRatio, 'claim');
+        if (pageHidden) sprite.startHeadlessMoveFromPending();
+        else sprite.switchTo(move.anim, true, move.playbackId || null);
+      } else if (payload.dropped === true) {
+        if (!pageHidden && !sprite.resumeWorkStatusAnim()) {
+          if (payload.dragRelease === true && payload.anim) sprite.switchTo(payload.anim, payload.once !== false);
+          else sprite.playIdle();
+        }
+        void sprite.flushPose();
+        sprite.reportMoveTarget();
+        sprite.startDisplayContainmentMove();
+      } else if (payload.anim && !pageHidden) {
+        sprite.switchTo(payload.anim, payload.once !== false);
+      } else if (!pageHidden) {
+        sprite.resumeVisibleAnimation({ restart: payload.groupingFadeIn === true });
       } else {
-        sprite.startVisibleMoveFromHeadlessRoute(hr, { claimTarget: true, playbackId: hr.playbackId || null });
+        sprite.scheduleHeadlessSample(0);
       }
-    } else if (payload.activeMoveState || payload.pendingMove) {
-      const move = payload.activeMoveState || payload.pendingMove;
-      sprite.pendingMove = { ...move };
-      sprite.moveAnim = move.anim;
-      sprite.moveVertical = move.vertical === true;
-      if (!move.outroOnly) sprite.beginMoveTarget(move.targetRatio, move.targetYRatio, 'claim');
-      if (pageHidden) sprite.startHeadlessMoveFromPending();
-      else sprite.switchTo(move.anim, true, move.playbackId || null);
-    } else if (payload.dropped === true) {
-      if (!pageHidden && !sprite.resumeWorkStatusAnim()) {
-        if (payload.dragRelease === true && payload.anim) sprite.switchTo(payload.anim, payload.once !== false);
-        else sprite.playIdle();
-      }
-      void sprite.flushPose();
-      sprite.reportMoveTarget();
-      sprite.startDisplayContainmentMove();
-    } else if (payload.anim && !pageHidden) {
-      sprite.switchTo(payload.anim, payload.once !== false);
-    } else if (!pageHidden) {
-      sprite.playIdle();
+    };
+    if (!pageHidden) {
+      sprite.showWithFade(
+        Math.max(0, Math.min(S.PET_VISIBILITY_STAGGER_MAX_MS, Number(payload.appearanceDelayMs) || 0)),
+        startAdoptedState,
+      );
     } else {
-      sprite.scheduleHeadlessSample(0);
+      sprite.el.style.opacity = '1';
+      startAdoptedState();
     }
     if (!pageHidden && !sprite.pending && !sprite._adoptGhostPending) {
       sprite.syncCrossDisplayGhost();
@@ -796,11 +816,12 @@
 
       // 1. 移除已隐藏/删除的宠物，以及尺寸已变化的宠物（原地重建单只，不打断同屏其它宠物）
       const kept = [];
+      const removedSprites = [];
       for (const s of sprites) {
         const nextPet = byId.get(s.pet.id);
         if (!nextPet || !allowedIds.has(s.pet.id) || nextPet.size !== s.pet.size) {
           clearStageDragGhost(s.pet.id);
-          s.dispose();
+          removedSprites.push(s);
           continue;
         }
         nextPet.groupingRuntime = cfg.groupingRuntime || s.pet.groupingRuntime;
@@ -809,6 +830,8 @@
         kept.push(s);
       }
       sprites = kept;
+      await Promise.all(removedSprites.map((sprite) => sprite.fadeOutWithFade(S.PET_VISIBILITY_FADE_MS)));
+      for (const sprite of removedSprites) sprite.dispose();
 
       // 2. 更新全量桌面宠物缓存表
       stageAllDesktopPets.clear();
@@ -878,7 +901,7 @@
             }
           }
           sprites.push(...mounted);
-          initMountedSprites(mounted, window.__dshPetIsPageHidden());
+          initMountedSprites(mounted, window.__dshPetIsPageHidden(), true, payload?.appearanceDelays || null);
         }
       }
       stageClaimOwnedPets();
@@ -1054,7 +1077,10 @@
     window.petBridge?.onStageDragGhost?.(applyStageDragGhost);
     window.petBridge?.onStageGhostInput?.(handleStageGhostInput);
     window.petBridge?.onStageSyncPets?.((payload) => {
-      void syncStagePets(payload);
+      stageSyncQueue = stageSyncQueue.then(
+        () => syncStagePets(payload),
+        () => syncStagePets(payload),
+      );
     });
     window.petBridge?.onOccludedDisplays?.((indexes) => {
       const prev = window.__dshPetOccludedDisplays;
@@ -1078,8 +1104,8 @@
       const ids = new Set(Array.isArray(payload?.ids) ? payload.ids : []);
       for (const s of sprites) {
         if (!ids.has(s.pet.id)) continue;
-        s.el.style.transition = 'opacity 200ms ease';
-        s.el.style.opacity = payload.fadeOut ? '0' : '1';
+        if (payload.fadeOut) void s.fadeOutWithFade(S.PET_VISIBILITY_FADE_MS);
+        else s.showWithFade(Math.max(0, Number(payload.appearanceDelays?.[s.pet.id]) || 0));
       }
     });
   }

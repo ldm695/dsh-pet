@@ -15,6 +15,7 @@ export * from './control-surface.ts';
 export * from './pickers.ts';
 export * from './displays.ts';
 export * from './move-targets.ts';
+export * from './pet-visibility.ts';
 export * from './move-candidate.ts';
 export * from './pet-grouping.ts';
 export * from './grouping-layout.ts';

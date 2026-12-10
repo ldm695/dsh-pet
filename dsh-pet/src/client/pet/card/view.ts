@@ -14,6 +14,10 @@ import type { Corner } from '../../../shared/types.ts';
 
 /** 宠物卡视图的渲染输入：全部是当帧的值、ref 与事件回调。 */
 export interface CardViewProps {
+  /** 宠物卡正在渐显或渐隐；空值代表稳定可见。 */
+  visibilityPhase?: 'appearing' | 'disappearing';
+  /** 渐隐开始前的批次错峰时间，单位毫秒。 */
+  visibilityDelayMs?: number;
   /** 根节点：定位与尺寸变量的宿主。 */
   rootRef: ReactNS.MutableRefObject<HTMLDivElement | null>;
   /** 舞台：位移恒定，脚底垫高不随拖拽取消。 */
@@ -79,7 +83,7 @@ export function makeCardView(rt: { h: typeof jsx }) {
   return function CardView(props: CardViewProps) {
     return h('div', {
       ref: props.rootRef,
-      className: 'dsh-pet-root',
+      className: 'dsh-pet-root' + (props.visibilityPhase ? ' is-' + props.visibilityPhase : ''),
       'data-corner': props.corner,
       'data-facing': props.facing,
       style: Object.assign(
@@ -90,6 +94,7 @@ export function makeCardView(rt: { h: typeof jsx }) {
           // 字号注入最终 px；CSS 侧带原值回退，漏注入也不会坏。
           '--dsh-pet-font-bubble': props.fontBubblePx + 'px',
           '--dsh-pet-font-tip': props.fontTipPx + 'px',
+          '--dsh-pet-visibility-delay': (props.visibilityDelayMs ?? 0) + 'ms',
         },
         props.rootStyle,
       ),

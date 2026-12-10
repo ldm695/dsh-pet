@@ -21,6 +21,23 @@ Object.assign(PetSprite.prototype, {
     this.renderBubble();
     this.switchTo(set.loop, false);
   },
+
+  /** 按当前睡眠、工作或待机状态恢复动画；显现后重开时可重置同批动画相位。 */
+  resumeVisibleAnimation({ restart = false } = {}) {
+    if (this.pet.runtimeMemory?.sleeping === true && this.pet.runtimeMemory.sleepSet) {
+      this.restoreSleep(this.pet.runtimeMemory.sleepSet);
+      return;
+    }
+    if (this.headlessHidden) return;
+    const state = this.workState;
+    const pool = this.animations.events?.workStatus ?? [];
+    const slot = state ? pool[S.WORK_STATUS_INDEX[state]] : undefined;
+    if (!state || slot === undefined) this.playIdle();
+    else if (!S.isTerminalWorkStatus(state)) {
+      const workAnimationActive = slot !== undefined && S.workStatusSlotIncludes(slot, this.anim);
+      this.resumeWorkStatusAnim(restart ? false : workAnimationActive);
+    }
+  },
 });
 
 window.__dshPetInitMountedSprites = function initMountedSprites(mounted, pageHidden, getDelayMs, isCurrent) {
@@ -29,26 +46,14 @@ window.__dshPetInitMountedSprites = function initMountedSprites(mounted, pageHid
     const delayMs = getDelayMs(sprite);
     const start = () => {
       if (sprite.disposed || !isCurrent(sprite)) return;
-      sprite.el.style.visibility = '';
+      sprite.resumeVisibleAnimation();
+    };
+    if (pageHidden) {
       if (sprite.pet.runtimeMemory?.sleeping === true && sprite.pet.runtimeMemory.sleepSet)
         sprite.restoreSleep(sprite.pet.runtimeMemory.sleepSet);
-      else if (!pageHidden) {
-        const state = sprite.workState;
-        const pool = sprite.animations.events?.workStatus ?? [];
-        const slot = state ? pool[S.WORK_STATUS_INDEX[state]] : undefined;
-        const workAnimationActive = slot !== undefined && S.workStatusSlotIncludes(slot, sprite.anim);
-        if (!state || slot === undefined) sprite.playIdle();
-        else if (!S.isTerminalWorkStatus(state) && !sprite.headlessHidden) {
-          // A matching animation name can still carry stale one-shot/loop playback settings after startup recovery.
-          sprite.resumeWorkStatusAnim(workAnimationActive);
-        }
-      }
-    };
-    if (delayMs > 0 && !pageHidden) {
-      sprite.el.style.visibility = 'hidden';
-      window.setTimeout(start, delayMs);
+      else sprite.el.style.visibility = '';
     } else {
-      start();
+      sprite.showWithFade(delayMs, start);
     }
   }
 };

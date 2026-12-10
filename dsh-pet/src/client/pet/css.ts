@@ -8,6 +8,7 @@ import { PET_ALPHA_FIX_ENABLED, ROUTE_PATH } from '../../shared/constants.ts';
 import { MENU_CSS } from '../../shared/menu.ts';
 import { TOOLTIP_CSS } from '../../shared/tooltip.ts';
 import { THEME_CSS } from '../../shared/theme.ts';
+import { PET_VISIBILITY_FADE_MS } from '../../shared/pet-visibility.ts';
 
 /** 视频的 alpha 修正声明（带前导分号）：开关关闭时为空串，样式表里不留 filter。 */
 const ALPHA_FIX_FILTER = PET_ALPHA_FIX_ENABLED ? ';filter:url(#dsh-pet-alpha-fix)' : '';
@@ -15,6 +16,10 @@ const ALPHA_FIX_FILTER = PET_ALPHA_FIX_ENABLED ? ';filter:url(#dsh-pet-alpha-fix
 /** 宠物页面样式表。 */
 const PET_CSS = [
   '.dsh-pet-root{position:fixed;z-index:40;pointer-events:none;user-select:none}',
+  `.dsh-pet-root.is-appearing{animation:dsh-pet-fade-in ${PET_VISIBILITY_FADE_MS}ms ease both}`,
+  `.dsh-pet-root.is-disappearing{animation:dsh-pet-fade-out ${PET_VISIBILITY_FADE_MS}ms ease both;animation-delay:var(--dsh-pet-visibility-delay,0ms);pointer-events:none}`,
+  '@keyframes dsh-pet-fade-in{from{opacity:0}to{opacity:1}}',
+  '@keyframes dsh-pet-fade-out{from{opacity:1}to{opacity:0}}',
   THEME_CSS,
   '.dsh-pet-root[data-corner="bottom-right"]{right:var(--dsh-pet-mx,24px);bottom:var(--dsh-pet-my,0)}',
   '.dsh-pet-root[data-corner="bottom-left"]{left:var(--dsh-pet-mx,24px);bottom:var(--dsh-pet-my,0)}',
@@ -28,7 +33,7 @@ const PET_CSS = [
   // 两条 -webkit-* 抑制长按选中与 iOS 长按系统菜单。
   `.dsh-pet-hit{position:absolute;pointer-events:auto;cursor:url("${ROUTE_PATH}/pic/cursor-grab.png") 16 16, grab;z-index:1;touch-action:none;-webkit-user-select:none;-webkit-touch-callout:none}`,
   `.dsh-pet-hit.dragging{cursor:url("${ROUTE_PATH}/pic/cursor-grabbing.png") 16 16, grabbing}`,
-  '@media (prefers-reduced-motion: reduce){.dsh-pet-video{transition:none}}',
+  '@media (prefers-reduced-motion: reduce){.dsh-pet-video{transition:none}.dsh-pet-root.is-appearing,.dsh-pet-root.is-disappearing{animation:none}}',
   // 统一右键菜单样式，与桌面注入同一份。
   MENU_CSS,
   // 悬浮提示样式，与桌面注入同一份。

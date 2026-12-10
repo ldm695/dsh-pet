@@ -15,6 +15,10 @@ import type { RuntimePet } from '../types.ts';
 
 /** 一张宠物卡的渲染输入。 */
 export interface PetCardProps {
+  /** 渐显或渐隐阶段；undefined 表示稳定可见。 */
+  visibilityPhase?: 'appearing' | 'disappearing';
+  /** 渐隐开始前的批次错峰时间，单位毫秒。 */
+  visibilityDelayMs?: number;
   /** 成品配置。 */
   cfg: RuntimePet;
   /** 最近一次余额结果。 */

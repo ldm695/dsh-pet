@@ -10,7 +10,7 @@ const path = require('node:path');
 const { pointerZone, decideWindowIgnore, leavesBody } = require('../pointer-target.js');
 const { createDisplayVisualController } = require('./display-visual-controller.js');
 const { planWindowReconcile } = require('./window-reconcile.js');
-const { fadeOutWindow, restoreWindowOpacity } = require('./window-fade.js');
+const { fadeOutWindow, fadeInWindow } = require('./window-fade.js');
 const { isAbortedNavigationError, sendToWindow } = require('./window-send.js');
 const {
   buildCommonWindowQuery,
@@ -144,9 +144,10 @@ function createWindows({
 
   /** 配置写回失败时撤销淡出，避免桌宠停留在透明但仍存在的状态。 */
   function restorePetOpacity(ids) {
+    const delays = createStartupStagger(ids.map((id) => ({ id })));
     for (const id of ids) {
       const win = windows.get(id);
-      if (win) restoreWindowOpacity(win);
+      if (win) void fadeInWindow(win, { delayMs: delays.get(id) || 0 });
     }
   }
 
@@ -458,10 +459,11 @@ function createWindows({
    * - 新增宠物：只创建新窗口；
    * - 删除或尺寸变化：只替换受影响窗口。
    */
-  function reconcilePetWindows(pets = petsFromEnv(), { reloadUnchanged = true } = {}) {
+  async function reconcilePetWindows(pets = petsFromEnv(), { reloadUnchanged = true } = {}) {
     const geo = deskGeometry();
     const scale = dpi.petScale();
     const plan = planWindowReconcile(pets, petWindowSizes, { reloadUnchanged });
+    const appearanceDelays = createStartupStagger([...plan.reload, ...plan.replace]);
     const previous = new Map(windows);
     const next = new Map(previous);
 
@@ -473,7 +475,7 @@ function createWindows({
         lastRequestedBounds.delete(win.id);
         reportedBounds.delete(win.id);
         const rendererLoad = win.loadFile(path.join(helperDir, 'index.html'), {
-          query: windowQuery(pet, geo, scale),
+          query: windowQuery(pet, geo, scale, appearanceDelays.get(pet.id) || 0),
         });
         rendererLoads.set(win.id, rendererLoad);
         rendererLoad.catch((error) => {
@@ -483,8 +485,15 @@ function createWindows({
       }
     }
     for (const pet of plan.replace) {
-      next.set(pet.id, createPetWindow(pet, geo, scale));
+      next.set(pet.id, createPetWindow(pet, geo, scale, appearanceDelays.get(pet.id) || 0));
     }
+
+    await Promise.all(
+      plan.remove.map((id) => {
+        const win = previous.get(id);
+        return win && !win.isDestroyed() ? fadeOutWindow(win) : Promise.resolve(false);
+      }),
+    );
 
     windows.clear();
     petWindowSizes.clear();

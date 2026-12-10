@@ -105,6 +105,7 @@ const required = [
   'runtime/electron-helper/sprite/bubble.js', // 桌面模式气泡与提示渲染（sprite.js 的原型扩展，须在其后加载）
   'runtime/electron-helper/sprite/event-bubbles.js', // 桌面模式余额、碎碎念与环境事件的宠物表现
   'runtime/electron-helper/sprite/startup.js', // 桌面模式精灵挂载后的初始状态与显示流程
+  'runtime/electron-helper/sprite/visibility-presentation.js', // 桌面模式宠物级显隐过渡
   'runtime/electron-helper/sprite/shortcuts.js', // 桌面模式快捷键判定与菜单提示（input/menu 扩展的经典脚本依赖）
   'runtime/electron-helper/sprite/click-sound.js', // 桌面模式点击音效（sprite/input.js 的经典脚本依赖）
   'runtime/electron-helper/sprite/pose-memory.js', // 桌面模式宠物姿态记忆与上报
