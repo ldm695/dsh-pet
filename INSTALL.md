@@ -1,4 +1,4 @@
-# 安装（dsh-pet）
+# 安装
 
 > 返回 [README](README.md)
 

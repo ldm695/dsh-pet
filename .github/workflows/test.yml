@@ -1,0 +1,57 @@
+# ============================================================================
+# 测试门禁：push 到 main 或发起 PR 时运行类型检查与测试。
+#
+# 只做验证，不构建、不上传任何产物；失败即说明提交引入了回归。
+# ============================================================================
+
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        # 包在 dsh-pet/ 子目录
+        working-directory: dsh-pet
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 类型检查
+        run: pnpm run typecheck
+
+      - name: 运行时 lint
+        run: pnpm run check:runtime
+
+      - name: 单元测试
+        run: pnpm test
+
+      - name: 运行时测试
+        run: pnpm run test:runtime
