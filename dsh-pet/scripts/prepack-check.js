@@ -9,7 +9,7 @@
  * @module dsh-pet/scripts/prepack-check
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stripJsonc } from './jsonc-strip.js';
 
@@ -70,6 +70,9 @@ const required = [
   'runtime/electron-helper/main/window-health-evaluation.js', // 桌面模式单窗健康纯判定
   'runtime/electron-helper/main/work-status.js', // 桌面模式多宠工作状态 1v1 分配协调（同上）
   'runtime/electron-helper/main/notifications.js', // 桌面模式独立 DSH 系统通知去重（同上）
+  'runtime/electron-helper/main/control-authority-state.js', // 控制权跨进程状态（转交通知去重）
+  'runtime/electron-helper/main/control-handoff-notification.js', // 控制权转交通知
+  'runtime/electron-helper/main/notification-identity.js', // Windows 通知身份图标注册
   'runtime/electron-helper/main/dsh-notification-ipc.js', // DSH 工作事件通知 IPC
   'runtime/electron-helper/notification-revisions.js', // 桌面模式通知 revision 去重闸门（同上）
   'runtime/electron-helper/main/user-data.js', // 桌面模式 userData 回退决策（main.js require，缺了会启动即崩）
@@ -197,6 +200,38 @@ const trayIconFile = 'assets/tray.ico';
 if (Array.isArray(pkg.files) && pkg.files.includes(trayIconFile) && existsSync(join(ROOT, trayIconFile))) {
   ok(`Windows tray icon present (${trayIconFile})`);
 } else fail(`package must include ${trayIconFile} (Windows tray icon would fall back to the app icon)`);
+
+// 公开包不得包含个人版品牌标识。个人版名称由私有构建注入（package.json 的 dshPetProductName
+// 或 DSH_PET_PRODUCT_NAME 环境变量），公开源码只保留通用默认值；扫描词同样从这两处读取，
+// 公开仓库因此不携带任何品牌字面量。
+const explicitProductName = typeof pkg.dshPetProductName === 'string' ? pkg.dshPetProductName.trim() : '';
+if (explicitProductName) {
+  fail('package.json must not declare dshPetProductName in the public package');
+}
+const PERSONAL_MARKERS = [explicitProductName, String(process.env.DSH_PET_PRODUCT_NAME || '').trim()].filter(
+  Boolean,
+);
+const TEXT_EXTENSIONS = new Set(['.js', '.mjs', '.cjs', '.ts', '.json', '.jsonc', '.md', '.yml', '.yaml']);
+const leakedPersonalMarkers = [];
+const scanForPersonalMarkers = (absolutePath) => {
+  const stats = statSync(absolutePath);
+  if (stats.isDirectory()) {
+    for (const entry of readdirSync(absolutePath)) scanForPersonalMarkers(join(absolutePath, entry));
+    return;
+  }
+  if (!TEXT_EXTENSIONS.has(extname(absolutePath)) || stats.size > 2 * 1024 * 1024) return;
+  const text = readFileSync(absolutePath, 'utf8');
+  for (const marker of PERSONAL_MARKERS) {
+    if (text.includes(marker)) leakedPersonalMarkers.push(`${absolutePath}: ${marker}`);
+  }
+};
+for (const relativePath of Array.isArray(pkg.files) ? pkg.files : []) {
+  const absolutePath = join(ROOT, relativePath);
+  if (existsSync(absolutePath)) scanForPersonalMarkers(absolutePath);
+}
+if (PERSONAL_MARKERS.length === 0) ok('no personal-edition product name declared (marker scan skipped)');
+else if (leakedPersonalMarkers.length === 0) ok('no personal-edition markers in published files');
+else fail(`personal-edition markers found in published files:\n  ${leakedPersonalMarkers.join('\n  ')}`);
 
 // 估算将进包的总大小：跳过 node_modules、.git、脚本、母版目录与 preview，
 // 以及未声明进 package.json files 的本地待采用素材目录（如 assets/webm-2x），

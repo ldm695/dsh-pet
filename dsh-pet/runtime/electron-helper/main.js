@@ -6,6 +6,10 @@
  * 依赖宿主注入的环境变量与同目录的纯判定模块。
  * @module dsh-pet/runtime/electron-helper/main
  */
+// 通知身份 fallback 的冷启动入口：只用于让 Windows 识别通知归属，不启动桌宠界面。
+// 必须与 notification-identity.js 的 NOTIFICATION_ONLY_FLAG、src/app/main.ts 保持一致（有源码守卫测试）。
+if (process.argv.includes('--dsh-pet-notification-only')) process.exit(0);
+
 let electronApi;
 // 被以「纯 Node 模式」拉起（宿主透传 ELECTRON_RUN_AS_NODE）时内置 electron 模块不会注册：
 // 报一句能定位原因的话再退出，别只留 MODULE_NOT_FOUND。
@@ -56,6 +60,14 @@ const { MoveTargets } = require('./shared-core.js');
 const { registerMoveCoordinator } = require('./main/move-coordinator.js');
 const { createWorkStatusAssignments } = require('./main/work-status.js');
 const { registerDshNotificationIpc } = require('./main/notifications.js');
+const { createControlHandoffNotifier } = require('./main/control-handoff-notification.js');
+const { authorityStatePathFor } = require('./main/control-authority-state.js');
+const { createActiveExitPresentation } = require('./main/active-exit-presentation.js');
+const {
+  installWindowsNotificationIdentity,
+  resolveNotificationIconSource,
+  resolveProductName,
+} = require('./main/notification-identity.js');
 const { createStatePoller } = require('./main/state-poller.js');
 const {
   DEFAULT_CONFIG_URL,
@@ -81,6 +93,14 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 // 手动 start-desktop 流同理，BRIDGE 模式则由宿主决定能否退（见 startTray 的 quitApp）。
 const APP_MODE = process.env.DSH_PET_APP_MODE === '1';
 const APP_DISPLAY_NAME = process.env.DSH_PET_DISPLAY_NAME || 'DSH Pet';
+// 通知身份使用发行版产品名，不随 Web/Desktop/Standalone 的 surface 名称变化。
+// 公开源码只保留默认值；独立程序按自身 EXE 名推导，插件模式由私有构建注入（见 notification-identity.js）。
+const PACKAGE_METADATA = require(path.join(__dirname, '..', '..', 'package.json'));
+const APP_PRODUCT_NAME = resolveProductName({
+  appMode: APP_MODE,
+  execPath: process.execPath,
+  packageMetadata: PACKAGE_METADATA,
+});
 const APP_USER_MODEL_ID =
   process.env.DSH_PET_APP_USER_MODEL_ID ||
   (APP_MODE ? 'cloud.pc2005.dsh-pet.ldm' : 'cloud.pc2005.dsh-pet.desktop-helper');
@@ -206,10 +226,28 @@ const PET_ROUTE = '/dsh-pet-7340';
 const ORIGIN = new URL(process.env.DSH_PET_CONFIG_URL || DEFAULT_CONFIG_URL).origin;
 const TRAY_PLATFORM = trayPlatform(process.platform);
 let restartAppForConfigChange = () => app.quit();
+/** 通知身份：注册表单条 + 默认 Electron.lnk 清理的生命周期归本模块。 */
+let notificationIdentity = { cleanupShortcutSoon() {}, dispose() {} };
+/** 活动端退出时的桌宠反馈；petWindows 装配后替换为真实实例。 */
+let activeExitPresentation = { notifyActiveGone() {}, dispose() {} };
+/** 控制权转交通知：跨 Helper 进程持久化，连续切换只提示最终接管者。 */
+const controlHandoff = createControlHandoffNotifier({
+  Notification,
+  statePath: authorityStatePathFor(dshHomeDir()),
+  iconPath: path.join(__dirname, '..', '..', 'assets', 'pic', 'notify-done.png'),
+  onShown: () => notificationIdentity.cleanupShortcutSoon(),
+  logger: console,
+});
+
 /** 单一桌宠运行实例：宿主请求经本机 IPC 转发到当前最高优先级控制端。 */
 const controlHub = createControlHub({
   home: dshHomeDir(),
+  onActiveClientGone: ({ authority }) => {
+    // 中枢仍有接管者时才播放；没有接管者时 Helper 通常也会随宿主退出。
+    if (authority?.surface) activeExitPresentation.notifyActiveGone();
+  },
   onAuthorityChange: (authority) => {
+    controlHandoff.observe(authority);
     if (tray) void tray.refresh();
     if (traySettings) traySettings.setAuthority(controlHub.getAuthority());
     for (const win of petWindows?.uniqueWindows?.() ?? []) {
@@ -285,6 +323,8 @@ const petWindows = windowFactory({
     workStatusAssignments?.removePet(petId);
   },
 });
+/** 活动端退出反馈：全部渐隐 → 短暂停留 → 错峰渐显。 */
+activeExitPresentation = createActiveExitPresentation({ petWindows, logger: console });
 let moveCoordinator = null;
 let workStatusAssignments = null;
 let dshNotifications = null;
@@ -406,6 +446,21 @@ app.whenReady().then(async () => {
     process.stdout.write('dsh-pet-runtime-owned:1\n');
     app.exit(0);
     return;
+  }
+  try {
+    notificationIdentity = installWindowsNotificationIdentity({
+      app,
+      aumid: APP_USER_MODEL_ID,
+      displayName: APP_PRODUCT_NAME,
+      iconSource: resolveNotificationIconSource({ helperDir: __dirname }),
+      home: dshHomeDir(),
+      execPath: process.execPath,
+      helperMain: __filename,
+      shell,
+      logger: console,
+    });
+  } catch (error) {
+    console.warn('[dsh-pet-desktop-helper] Windows notification identity setup failed:', String(error));
   }
   console.error(
     '[dsh-pet-desktop-helper] displays: ' +
@@ -584,6 +639,9 @@ app.whenReady().then(async () => {
 // 退出时销毁托盘图标：不销毁会在 Windows 通知区留下「幽灵图标」（鼠标划过才消失）。
 // 宿主改 display 时是 SIGTERM/SIGKILL 硬杀，Windows 上拦不到，所以这条只覆盖优雅退出。
 app.on('before-quit', () => {
+  controlHandoff.dispose();
+  activeExitPresentation.dispose();
+  notificationIdentity.dispose();
   hostLiveness.dispose();
   statePoller?.stop();
   workStatusAssignments?.dispose();

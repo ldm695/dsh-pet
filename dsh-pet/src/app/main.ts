@@ -75,7 +75,12 @@ const log = (message: string): void => console.log(`[dsh-pet-app] ${message}`);
 const trayHostEntry =
   process.argv.includes('--dsh-pet-tray-host') &&
   process.argv.slice(1).find((arg) => /(?:^|[\\/])tray-host\.js$/i.test(arg));
-if (trayHostEntry) {
+// 通知身份 fallback 的冷启动入口：只让 Windows 识别通知归属，不启动应用或托盘。
+// 必须与 notification-identity.js 的 NOTIFICATION_ONLY_FLAG、runtime main.js 保持一致（有源码守卫测试）。
+const NOTIFICATION_ONLY_FLAG = '--dsh-pet-notification-only';
+if (process.argv.includes(NOTIFICATION_ONLY_FLAG)) {
+  app.exit(0);
+} else if (trayHostEntry) {
   createRequire(import.meta.url)(trayHostEntry);
 } else {
   bootstrapDpi();

@@ -52,6 +52,7 @@ function isConfigRequest(method, rawUrl) {
 function createControlHub({
   home,
   onAuthorityChange = () => {},
+  onActiveClientGone = () => {},
   onRuntimeCommand = async () => ({ ok: false }),
   registerTimeoutMs = DEFAULT_REGISTER_TIMEOUT_MS,
 }) {
@@ -307,9 +308,18 @@ function createControlHub({
         client.authTimer = null;
       }
       if (client.ready) {
+        const wasActive = client === activeClient;
         clients.delete(client.id);
         rejectPending(client, 'control client disconnected');
-        publishAuthority();
+        const authority = publishAuthority();
+        // 活动端退出而中枢仍存活：通知运行端播放退出反馈。反馈失败不得影响控制权仲裁。
+        if (wasActive) {
+          try {
+            onActiveClientGone({ surface: client.surface, authority });
+          } catch {
+            // 视觉反馈是可选项，异常不应阻断断开流程。
+          }
+        }
       }
     });
     socket.on('error', () => {});

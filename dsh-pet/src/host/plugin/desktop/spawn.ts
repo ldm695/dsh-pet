@@ -15,6 +15,7 @@ import type { DesktopPets } from './pets.ts';
 import { toBridgeResponse } from './bridge-response.ts';
 import { resolveDesktopSiteUrl } from './site-url.ts';
 import { createHelperEnvironment } from './helper-environment.ts';
+import { pendingHandoffForLoss, runtimeGoneAction } from './runtime-gone.ts';
 import { ControlClient, type ControlSurface } from '../../helper/control-client.ts';
 import {
   HelperProcess,
@@ -97,6 +98,8 @@ export function createDesktopSpawn(deps: DesktopSpawnInput) {
   let resolvedElectronPath: string | undefined;
   let standaloneFallback = false;
   let existingRuntimeBackoffUntil = 0;
+  /** 丢失运行实例时旧活动端的 surface；随下一次 Helper 启动注入，由 runtime 负责落盘与通知。 */
+  let pendingHandoffFrom: ControlSurface | null = null;
 
   const inProcessHost = process.env.DSH_PET_IN_PROCESS === '1';
   const desktopHelperDisabled = process.env.DSH_PET_DISABLE_DESKTOP_HELPER === '1';
@@ -166,12 +169,19 @@ export function createDesktopSpawn(deps: DesktopSpawnInput) {
         }
         return { ok: false, reason: 'unsupported-command' };
       },
-      onRuntimeUnavailable: () => {
-        if (surface !== 'standalone') startExternalRuntime();
+      onAuthorityChange: (authority) => {
+        // Helper 已发布当前活动端：本次启动携带的 pending 已完成使命，避免下次重启重复补发。
+        if (authority?.surface) pendingHandoffFrom = null;
       },
-      onRuntimeLost: () => {
-        existingRuntimeBackoffUntil = 0;
-        if (surface === 'standalone') startExternalRuntime(true);
+      onRuntimeGone: ({ reason, authority }) => {
+        const pending = pendingHandoffForLoss(surface, reason, authority);
+        if (pending) pendingHandoffFrom = pending.from;
+        // lost 表示已登记连接断开：立即尝试接管（Web/Desktop 拉起普通 Helper，Standalone 用外置 fallback）；
+        // unavailable 表示从未连上，Web/Desktop 仍按原路径拉起，Standalone 自身就是实例，不重复拉起。
+        if (reason === 'lost') existingRuntimeBackoffUntil = 0;
+        const action = runtimeGoneAction(surface, reason);
+        if (action === 'start') startExternalRuntime();
+        else if (action === 'start-standalone') startExternalRuntime(true);
       },
       ...(onConfigChanged ? { onConfigChanged } : {}),
       logger: { warn: (message) => log.warn(message) },
@@ -231,6 +241,7 @@ export function createDesktopSpawn(deps: DesktopSpawnInput) {
       openTarget: surface === 'standalone' ? 'standalone' : resolveOpenTarget(siteUrl, isDesktopHost()),
       displayName,
       appIcon: packageIcon,
+      pendingHandoffFrom,
       standaloneFallback,
       pets: desktopPetList(),
       displayPriority: getDisplayPriority(),

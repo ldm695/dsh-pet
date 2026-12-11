@@ -7,6 +7,7 @@ interface HelperEnvironmentInput {
   openTarget: ControlSurface;
   displayName: string;
   appIcon: string;
+  pendingHandoffFrom?: ControlSurface | null;
   standaloneFallback: boolean;
   pets: Array<{ id: string; size: number }>;
   displayPriority: string;
@@ -23,6 +24,8 @@ export function createHelperEnvironment(input: HelperEnvironmentInput): Record<s
     DSH_PET_OPEN_TARGET: input.openTarget,
     DSH_PET_DISPLAY_NAME: input.displayName,
     DSH_PET_APP_ICON: input.appIcon,
+    // 丢失运行实例时旧活动端：由新 Helper 的 notifier 补发一次转交通知。
+    ...(input.pendingHandoffFrom ? { DSH_PET_PENDING_HANDOFF_FROM: input.pendingHandoffFrom } : {}),
     DSH_PET_SCALE: '1',
     DSH_PET_BRIDGE: '1',
     ...(input.standaloneFallback ? { DSH_PET_IN_PROCESS: undefined, DSH_PET_APP_MODE: '0' } : {}),

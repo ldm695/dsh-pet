@@ -505,3 +505,42 @@ test('playback.js 在视频加载失败或 play() 拒绝后会触发动画链自
   playRecovery.fn();
   assert.equal(idleRecoveries, 2);
 });
+
+test('活动端退出时通知运行端，非活动端退出不通知', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'dsh-pet-control-hub-gone-'));
+  const gone = [];
+  const hub = createControlHub({ home, onActiveClientGone: (event) => gone.push(event) });
+  t.after(() => {
+    hub.close();
+    rmSync(home, { recursive: true, force: true });
+  });
+  await hub.listen();
+  const state = JSON.parse(readFileSync(statePathFor(home), 'utf8'));
+  const web = createPeer(state);
+  const desktop = createPeer(state);
+  const standalone = createPeer(state);
+  t.after(() => {
+    web.socket.destroy();
+    desktop.socket.destroy();
+    standalone.socket.destroy();
+  });
+
+  await register(web, state, 'web');
+  await register(desktop, state, 'desktop');
+  await register(standalone, state, 'standalone');
+  assert.equal(hub.getAuthority().surface, 'standalone');
+
+  const webClosed = once(web.socket, 'close');
+  web.socket.destroy();
+  await webClosed;
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(gone.length, 0, '非活动端退出不应触发退出反馈');
+
+  const standaloneClosed = once(standalone.socket, 'close');
+  standalone.socket.destroy();
+  await standaloneClosed;
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(gone.length, 1);
+  assert.equal(gone[0].surface, 'standalone');
+  assert.equal(gone[0].authority.surface, 'desktop');
+});

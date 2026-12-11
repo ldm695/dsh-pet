@@ -107,6 +107,7 @@ test('给定一只宠物：主进程会建窗，并加载存在的 index.html', 
   process.env.DSH_PET_STAGE_MODE = 'per-pet';
   process.env.DSH_PET_ELECTRON_PATH = process.execPath;
   process.env.DSH_HOME = testHome;
+  process.env.DSH_PET_NOTIFICATION_IDENTITY = '0';
   delete process.env.DSH_PET_BRIDGE;
   delete process.env.DSH_PET_APP_MODE;
 
@@ -153,6 +154,7 @@ test('未指定窗口模式时沿用每宠独立窗口', async () => {
   delete process.env.DSH_PET_STAGE_MODE;
   process.env.DSH_PET_ELECTRON_PATH = process.execPath;
   process.env.DSH_HOME = testHome;
+  process.env.DSH_PET_NOTIFICATION_IDENTITY = '0';
   delete process.env.DSH_PET_BRIDGE;
   delete process.env.DSH_PET_APP_MODE;
 

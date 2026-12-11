@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { ControlClient } from './control-client.ts';
+import { ControlClient, type RuntimeGoneEvent } from './control-client.ts';
 
 const require = createRequire(import.meta.url);
 const { createControlHub } = require('../../../runtime/electron-helper/main/control-hub.js');
@@ -270,6 +270,42 @@ test('优先级切换贯通托盘菜单名称、入口和图标，并在 Standal
   assert.equal(menus[menus.length - 1]?.items[0]?.label, '打开工作台');
 });
 
+test('连接断开时以 lost 上报断开前的控制权快照', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'dsh-pet-control-client-lost-'));
+  const previousHome = process.env.DSH_HOME;
+  process.env.DSH_HOME = home;
+  const events: RuntimeGoneEvent[] = [];
+  const hub = createControlHub({ home });
+  const client = new ControlClient({
+    surface: 'web',
+    displayName: 'DSH Web',
+    openTarget: 'web',
+    appMode: false,
+    settingsUrl: 'http://web.local/',
+    bridgeHandler: async () => ({ id: 0, status: 200 }),
+    onRuntimeGone: (event) => events.push(event),
+  });
+  t.after(() => {
+    client.stop();
+    hub.close();
+    rmSync(home, { recursive: true, force: true });
+    if (previousHome === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = previousHome;
+  });
+
+  await hub.listen();
+  assert.equal(await client.connect(), true);
+  hub.close();
+
+  await waitFor(() => events.some((event) => event.reason === 'lost'));
+  const lost = events.find((event) => event.reason === 'lost');
+  assert.equal(lost?.authority?.surface, 'web');
+
+  const beforeStop = events.length;
+  client.stop();
+  assert.equal(events.length, beforeStop);
+});
+
 test('存在存活中枢 PID 但端点不可达时，暂停重复拉起 Helper 并仅记录一次告警', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'dsh-pet-control-client-blocked-'));
   const previousHome = process.env.DSH_HOME;
@@ -303,8 +339,8 @@ test('存在存活中枢 PID 但端点不可达时，暂停重复拉起 Helper �
     appMode: false,
     settingsUrl: 'http://desktop.local/',
     bridgeHandler: async () => ({ id: 0, status: 200 }),
-    onRuntimeUnavailable: () => {
-      unavailableCalls += 1;
+    onRuntimeGone: ({ reason }) => {
+      if (reason === 'unavailable') unavailableCalls += 1;
     },
     logger: {
       warn: (message) => warnings.push(message),

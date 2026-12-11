@@ -27,6 +27,15 @@ export interface ControlAuthority {
   epoch: number;
 }
 
+/** 运行实例消失的原因：从未连上/重连失败，或已登记连接断开。 */
+export type RuntimeGoneReason = 'unavailable' | 'lost';
+
+/** 运行实例消失事件；lost 携带断开前的控制权快照。 */
+export interface RuntimeGoneEvent {
+  reason: RuntimeGoneReason;
+  authority: ControlAuthority | null;
+}
+
 /** 桌面控制中枢客户端配置。 */
 export interface ControlClientOptions {
   surface: ControlSurface;
@@ -39,9 +48,8 @@ export interface ControlClientOptions {
   onAuthorityChange?: (authority: ControlAuthority | null) => void;
   onConfigChanged?: () => void;
   onCommand?: (name: string, payload: unknown) => Promise<unknown>;
-  onRuntimeUnavailable?: () => void;
-  /** 中枢断开时回传断开前的控制端快照。 */
-  onRuntimeLost?: (authority: ControlAuthority | null) => void;
+  /** 运行实例不可用或断开时统一通知调用方。 */
+  onRuntimeGone?: (event: RuntimeGoneEvent) => void;
   logger?: { warn?: (message: string) => void };
 }
 
@@ -132,7 +140,9 @@ export class ControlClient {
     if (this.stopped) return;
     void this.connect().then((connected) => {
       if (!connected && !this.stopped && !this.retryTimer) {
-        if (!this.runtimeBlocked) this.options.onRuntimeUnavailable?.();
+        if (!this.runtimeBlocked) {
+          this.options.onRuntimeGone?.({ reason: 'unavailable', authority: null });
+        }
         this.retryTimer = setTimeout(
           () => {
             this.retryTimer = undefined;
@@ -372,7 +382,7 @@ export class ControlClient {
         this.heartbeatTimer = undefined;
         this.options.onAuthorityChange?.(null);
         if (hadRegistered) {
-          this.options.onRuntimeLost?.(lostAuthority);
+          this.options.onRuntimeGone?.({ reason: 'lost', authority: lostAuthority });
           if (!this.stopped && !this.retryTimer) {
             this.retryTimer = setTimeout(() => {
               this.retryTimer = undefined;

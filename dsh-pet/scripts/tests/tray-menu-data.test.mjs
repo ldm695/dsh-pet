@@ -13,7 +13,7 @@ test('托盘模型组合当前端名称、退出权限与混合宠物显示状�
     },
     authority: {
       surface: 'standalone',
-      displayName: '哦鲸鲸 · Standalone',
+      displayName: 'Test Pet · Standalone',
       trayIconPath: 'tray.ico',
       openTarget: 'standalone',
     },
@@ -25,10 +25,10 @@ test('托盘模型组合当前端名称、退出权限与混合宠物显示状�
     { id: 'main', name: '鲸鲸', display: 'both' },
     { id: 'second', name: '', display: 'web' },
   ]);
-  assert.equal(model.menu.appName, '哦鲸鲸 · Standalone');
+  assert.equal(model.menu.appName, 'Test Pet · Standalone');
   assert.equal(model.menu.iconPath, 'tray.ico');
   assert.deepEqual(model.menu.items[0], { label: '打开设置', action: 'settings' });
-  assert.deepEqual(model.menu.items.at(-1), { label: '退出 哦鲸鲸 · Standalone', action: 'quit' });
+  assert.deepEqual(model.menu.items.at(-1), { label: '退出 Test Pet · Standalone', action: 'quit' });
   assert.deepEqual(model.menu.submenu.slice(0, 2), [
     { label: '全部显示', action: 'show-all', checked: false },
     { label: '全部隐藏', action: 'hide-all', checked: false },

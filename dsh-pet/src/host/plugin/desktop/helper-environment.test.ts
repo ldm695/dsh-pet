@@ -53,4 +53,18 @@ describe('Desktop Helper 启动环境映射', () => {
     assert.equal(env.DSH_PET_STAGE_MODE, 'stage');
     assert.equal(env.DSH_PET_HW_ACCEL, '1');
   });
+
+  it('注入丢失运行实例时的旧活动端，供新 Helper 补发通知', () => {
+    const env = createHelperEnvironment({
+      ...base,
+      pendingHandoffFrom: 'standalone',
+    });
+
+    assert.equal(env.DSH_PET_PENDING_HANDOFF_FROM, 'standalone');
+  });
+
+  it('没有待发切换时不写 pending 环境变量', () => {
+    const env = createHelperEnvironment(base);
+    assert.equal(env.DSH_PET_PENDING_HANDOFF_FROM, undefined);
+  });
 });
