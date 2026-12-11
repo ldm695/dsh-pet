@@ -28,22 +28,24 @@
 
 桌宠可运行于 DSH Web 页面、DSH Desktop 透明桌面窗口或 Standalone。支持动画、拖拽与物理交互、多桌宠、余额显示、碎碎念和对话、语音、待办、睡眠、天气，以及 DSH 和其他 Harness 的工作状态联动。动画与配置可扩展，也可以按制作指南生成新素材或添加 pet pack。
 
-![桌宠动画预览](dsh-pet/assets/preview/gongzuozhuangtai-manglu-dianan.gif)
+<p align="center">
+  <img src="dsh-pet/assets/preview/gongzuozhuangtai-manglu-dianan.gif" width="220" alt="桌宠动画预览" />
+</p>
 
 ### 动画与表情素材
 
 桌宠内置大量动画与互动表情，可在对话、碎碎念和通知中随机使用。素材格式与自制方式见[从零制作桌宠](MAKE-YOUR-OWN-PET.md)。
 
 <p align="center">
-  <img src="dsh-pet/assets/preview/beishubiao-tuozhuai-xuankong-fankui.gif" width="280" alt="拖拽悬空反馈" />
-  <img src="dsh-pet/assets/preview/beiluoye-yanmo.gif" width="280" alt="熬夜摸鱼" />
+  <img src="dsh-pet/assets/preview/beishubiao-tuozhuai-xuankong-fankui.gif" width="220" alt="拖拽悬空反馈" />
+  <img src="dsh-pet/assets/preview/beiluoye-yanmo.gif" width="220" alt="熬夜摸鱼" />
 </p>
 
 <p align="center">
-  <img src="dsh-pet/assets/memes/吃白饭的大肥鱼.png" width="160" alt="吃白饭的大肥鱼" />
-  <img src="dsh-pet/assets/memes/大的要来啦.png" width="160" alt="大的要来啦" />
-  <img src="dsh-pet/assets/memes/深度睡眠.png" width="160" alt="深度睡眠" />
-  <img src="dsh-pet/assets/memes/大烧货.png" width="160" alt="大烧货" />
+  <img src="dsh-pet/assets/memes/吃白饭的大肥鱼.png" width="150" alt="吃白饭的大肥鱼" />
+  <img src="dsh-pet/assets/memes/大的要来啦.png" width="150" alt="大的要来啦" />
+  <img src="dsh-pet/assets/memes/深度睡眠.png" width="150" alt="深度睡眠" />
+  <img src="dsh-pet/assets/memes/大烧货.png" width="150" alt="大烧货" />
 </p>
 
 ## 开发与反馈
