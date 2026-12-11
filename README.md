@@ -22,13 +22,6 @@
   <img src="dsh-pet/assets/preview/beiluoye-yanmo.gif" width="220" alt="熬夜摸鱼" />
 </p>
 
-<p align="center">
-  <img src="dsh-pet/assets/memes/吃白饭的大肥鱼.png" width="150" alt="吃白饭的大肥鱼" />
-  <img src="dsh-pet/assets/memes/大的要来啦.png" width="150" alt="大的要来啦" />
-  <img src="dsh-pet/assets/memes/深度睡眠.png" width="150" alt="深度睡眠" />
-  <img src="dsh-pet/assets/memes/先养着吧.png" width="150" alt="先养着吧" />
-</p>
-
 ## 公开发行版
 
 [GitHub Releases](https://github.com/ldm695/dsh-pet/releases) 提供 DSH Pet 插件和独立程序。独立程序提供 ZIP 解压包和便携 EXE；桌宠插件提供 DSH 可安装的 `.tgz` 包。下载和安装步骤见[安装指南](INSTALL.md)，最新版本请查看[最新 Release](https://github.com/ldm695/dsh-pet/releases/latest)。
