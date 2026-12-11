@@ -30,6 +30,22 @@
 
 ![桌宠动画预览](dsh-pet/assets/preview/gongzuozhuangtai-manglu-dianan.gif)
 
+### 动画与表情素材
+
+桌宠内置大量动画与互动表情，可在对话、碎碎念和通知中随机使用。素材格式与自制方式见[从零制作桌宠](MAKE-YOUR-OWN-PET.md)。
+
+<p align="center">
+  <img src="dsh-pet/assets/preview/beishubiao-tuozhuai-xuankong-fankui.gif" width="280" alt="拖拽悬空反馈" />
+  <img src="dsh-pet/assets/preview/beiluoye-yanmo.gif" width="280" alt="熬夜摸鱼" />
+</p>
+
+<p align="center">
+  <img src="dsh-pet/assets/memes/吃白饭的大肥鱼.png" width="160" alt="吃白饭的大肥鱼" />
+  <img src="dsh-pet/assets/memes/大的要来啦.png" width="160" alt="大的要来啦" />
+  <img src="dsh-pet/assets/memes/深度睡眠.png" width="160" alt="深度睡眠" />
+  <img src="dsh-pet/assets/memes/大烧货.png" width="160" alt="大烧货" />
+</p>
+
 ## 开发与反馈
 
 源码安装和本地构建步骤见[安装指南](INSTALL.md)。维护代码时按职责与状态归属划分模块，保留现有入口、接口和运行方式；若拆分会扩大依赖面或分散同一生命周期状态，则保持相关逻辑协作。问题反馈与功能建议请使用本仓库的 [Issues](https://github.com/ldm695/dsh-pet/issues)。提交 Fork 修改前，可先查看 [当前差异](FORK_FEATURES.md) 与 Git 提交历史。
