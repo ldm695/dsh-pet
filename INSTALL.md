@@ -19,13 +19,30 @@ npm install -g @deepseek-ai/dsh pnpm
 dsh --version   # 验证 dsh 命令可用
 ```
 
-## 方式一：应用内「插件管理」（桌面应用）
+## 方式一：从本 Fork 的 Release 安装（推荐）
 
-直接打开应用内「插件管理」页，在安装框里填 `dsh-pet`，不用开终端。此方式安装的是 npm 上的上游包；需要本 Fork 改动时，请按下方「从源码安装」使用本仓库。
+本 Fork 的正式发行版在 [GitHub Releases](https://github.com/ldm695/dsh-pet/releases) 提供 `.tgz` 插件包，包含上游 npm 包尚未发布的 Fork 改动（控制端转交通知、活动端退出反馈等）。npm 上的 `dsh-pet` 是上游包，安装它不会获得这些改动。
 
-## 方式二：命令行（`dsh web` 与桌面应用）
+1. 打开 [最新 Release](https://github.com/ldm695/dsh-pet/releases/latest)，下载 `dsh-pet-<版本>.tgz`。
+2. 用 `--profile` 指定安装目标，安装本地 tgz：
 
-`--profile <profile>` 指定安装目标。下面命令从 npm registry 安装上游 `dsh-pet`；Fork 版本请使用「从源码安装」中的本地路径：
+```sh
+# dsh web
+dsh plugin --profile web add file:D:/path/to/dsh-pet-<版本>.tgz
+
+# 桌面应用（Electron 版）
+dsh plugin --profile desktop add file:D:/path/to/dsh-pet-<版本>.tgz
+```
+
+把 `file:` 后面的路径换成 tgz 的实际位置；安装完成后重开 DSH 生效。
+
+## 方式二：应用内「插件管理」（桌面应用）
+
+直接打开应用内「插件管理」页，在安装框里填 `dsh-pet`，不用开终端。此方式安装的是 npm 上的上游包；需要本 Fork 改动时，请用上面的「从 Fork Release 安装」或下面的「从源码安装」。
+
+## 方式三：命令行（`dsh web` 与桌面应用）
+
+`--profile <profile>` 指定安装目标。下面命令从 npm registry 安装上游 `dsh-pet`；Fork 版本请用方式一（Release tgz）或方式四（源码）：
 
 | 你在用的界面            | `--profile` 的值 |
 | ----------------------- | ---------------- |
@@ -42,7 +59,7 @@ dsh plugin --profile desktop add dsh-pet
 
 > **兼容性**：用 `dsh --version` 查看当前版本；具体支持范围以插件目录 `package.json` 中的声明为准。
 
-## 方式三：从源码安装（clone 本仓库后）
+## 方式四：从源码安装（clone 本仓库后）
 
 `lib/` 构建产物不入库，clone 后需要先构建再安装：
 
