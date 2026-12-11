@@ -64,6 +64,11 @@ export function apply(ctx: any): void {
   if (!isStandalone && !process.versions.electron) registerDshWebHost(ctx, userRoot);
   // 独立模式与 DSH 插件模式共用多来源桥接聚合器：插件模式跳过 DSH 桥接文件（改为直接读本地会话，
   // 保留任务详情与点击跳转 sessionId，且不重复触发独立版通知），同时照常联动 Codex / Claude Code / Antigravity。
+  const debounceRaw = process.env.DSH_PET_WORK_STATUS_DEBOUNCE_MS;
+  const debounceOverride =
+    debounceRaw === undefined || String(debounceRaw).trim() === ''
+      ? undefined
+      : Math.max(0, Number.isFinite(Number(debounceRaw)) ? Number(debounceRaw) : 0);
   const workStatusWatcher = createStandaloneWorkStatusWatcher({
     state,
     workStatus,
@@ -71,6 +76,7 @@ export function apply(ctx: any): void {
     bridgePaths: resolveStandaloneBridgePaths(userRoot),
     includeDshBridge: isStandalone,
     includeLocalDshSessions: !isStandalone,
+    ...(debounceOverride !== undefined ? { debounceMs: debounceOverride } : {}),
     log,
   });
   ctx.effect(() => {

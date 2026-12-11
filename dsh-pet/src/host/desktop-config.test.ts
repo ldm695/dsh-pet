@@ -26,8 +26,8 @@ describe('桌面配置热应用解析', () => {
       },
     });
     assert.deepEqual(specs, [
-      { id: 'main', size: 480, index: 0 },
-      { id: 'pack-pet', size: 640, index: 1 },
+      { id: 'main', size: 480, index: 0, desktopFixedEnabled: false, desktopHorizontalOnly: false },
+      { id: 'pack-pet', size: 640, index: 1, desktopFixedEnabled: false, desktopHorizontalOnly: false },
     ]);
   });
 

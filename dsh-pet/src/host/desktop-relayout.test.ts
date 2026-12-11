@@ -10,7 +10,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
 
-import { rebaseCenter } from '../shared/displays.ts';
+import { rebaseCenter, resolveTopologyRelayout } from '../shared/display-topology.ts';
+import { groupingTopologySignature } from '../shared/grouping-center-runtime.ts';
 import { anchorPixel } from '../shared/motion.ts';
 
 /** 工作区高度：1080 减 48px 任务栏。 */
@@ -45,6 +46,15 @@ interface Sprite {
 }
 
 const script = readFileSync(new URL('../../runtime/electron-helper/sprite.js', import.meta.url), 'utf8');
+// position()/relayout() 已按职责拆分到 sprite/ 子目录，加载顺序与 index.html 一致。
+const positioning = readFileSync(
+  new URL('../../runtime/electron-helper/sprite/positioning.js', import.meta.url),
+  'utf8',
+);
+const relayoutScript = readFileSync(
+  new URL('../../runtime/electron-helper/sprite/display-relayout.js', import.meta.url),
+  'utf8',
+);
 
 /**
  * 造一只装在 vm 里的宠物，并用变宽的主屏模拟远程桌面接入/断开。
@@ -65,13 +75,15 @@ function loadSprite(manual: boolean): {
     VIEW: view,
     AREAS: [left, { ...left, x: left.width }],
     PRIMARY_AREA: left,
-    S: { rebaseCenter, anchorPixel },
+    S: { rebaseCenter, anchorPixel, resolveTopologyRelayout, groupingTopologySignature },
   };
-  const proto = runInNewContext(script + '\nPetSprite.prototype', context) as object;
+  const proto = runInNewContext(`${script}\n${positioning}\n${relayoutScript}\nPetSprite.prototype`, context) as object;
   const sprite = Object.create(proto) as Sprite;
   // 只补 position()/relayout() 真正读到的状态：vm 里的方法按属性随时现取，补齐即可跑。
   Object.assign(sprite as unknown as Record<string, unknown>, {
     size: PET_SIZE,
+    height: PET_HEIGHT,
+    bottomPad: 0,
     halfW: PET_SIZE / 2,
     halfH: PET_HEIGHT / 2,
     pet: { position: { corner: 'bottom-right', marginX: 0, marginY: 60 } },
@@ -80,6 +92,8 @@ function loadSprite(manual: boolean): {
     throwRef: null,
     pos: { x: 0, y: 0 },
     stopMove: (): void => undefined,
+    reportMoveTarget: (): void => undefined,
+    startDisplayContainmentMove: (): void => undefined,
     sendBounds: (x: number, y: number): void => {
       sprite.pos = { x, y };
     },
@@ -130,6 +144,10 @@ test('切屏：自定义位置保留桌面坐标，越界才夹回可见区', ()
   const wide = { ...view };
   setPrimary(1920);
   sprite.relayout(wide);
-  assert.deepEqual(sprite.pos, { x: 1919 - PET_SIZE / 2, y: 600 - PET_HEIGHT / 2 }, '超出新主屏后夹回右边缘');
+  assert.deepEqual(
+    sprite.pos,
+    { x: 1920 - 240 - PET_SIZE / 2, y: 600 - PET_HEIGHT / 2 },
+    '超出新主屏后向剩余屏内缩 25% 身宽，而不是贴边',
+  );
   assert.notEqual(sprite.customPos, null, '自定义位置在会话内继续有效');
 });

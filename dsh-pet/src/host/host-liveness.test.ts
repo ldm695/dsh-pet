@@ -117,40 +117,43 @@ describe('isBrokenPipeError —— 只有"管道对端没了"才算', () => {
   });
 });
 
-describe('守卫：main.js 的两条路必须都在位（helper 随包发行，只能读源码断言）', () => {
+describe('守卫：main.js 接线 + host-liveness.js 实现（helper 随包发行，只能读源码断言）', () => {
   const main = readSource(helper + 'main.js');
+  const liveness = readSource(helper + 'host-liveness.js');
 
   test('管道守卫（A）：两条流都挂 error，且断开即走唯一出口', () => {
     assert.ok(/require\('\.\/host-liveness\.js'\)/.test(main), '必须 require host-liveness.js');
+    assert.ok(/registerHostLiveness\(\{/.test(main), 'main.js 必须注册宿主存活守卫');
     assert.ok(
-      /for \(const stream of \[process\.stdout, process\.stderr\]\)/.test(main),
+      /for \(const stream of streams\) stream\.on\('error', onStreamError\)/.test(liveness),
       'stdout 与 stderr 都要挂（两条都是宿主给的管道）',
     );
-    assert.ok(/stream\.on\('error'/.test(main), '必须真的挂 error 监听');
-    assert.ok(/if \(isBrokenPipeError\(error\)\) exitForDeadHost\(\)/.test(main), '管道断开 = 宿主已死 → 立刻退出');
+    assert.ok(/streams = \[process\.stdout, process\.stderr\]/.test(liveness), '默认同时挂两条管道');
+    assert.ok(/if \(isBrokenPipeError\(error\)\) exitForDeadHost\(\)/.test(liveness), '管道断开 = 宿主已死 → 立刻退出');
   });
 
   test('唯一出口且只退一次：hostGone 去重 + app.exit(0)', () => {
-    assert.ok(/let hostGone = false;/.test(main), '必须有去重标记');
-    assert.ok(/function exitForDeadHost\(\) \{\s*if \(hostGone\) return;/.test(main), '重复触发只退一次');
-    assert.ok(/app\.exit\(0\)/.test(main), '用 app.exit（process.exit 在 Electron 主进程不干净）');
+    assert.ok(/let hostGone = false;/.test(liveness), '必须有去重标记');
+    assert.ok(/const exitForDeadHost = \(\) => \{\s*if \(hostGone\) return;/.test(liveness), '重复触发只退一次');
+    assert.ok(/app\.exit\(0\)/.test(liveness), '用 app.exit（process.exit 在 Electron 主进程不干净）');
   });
 
   test('宿主探测（B）：pid 由 env 来，只有 ESRCH 才退，且探测实例不参与', () => {
     assert.ok(
-      /const HOST_PID = parseHostPid\(process\.env\.DSH_PET_HOST_PID\)/.test(main),
+      /hostPid: process\.env\.DSH_PET_HOST_PID/.test(main),
       'pid 必须来自宿主注入的 env（未注入 → 0 → 不探测）',
     );
-    assert.ok(/if \(!DPI_PROBE && HOST_PID > 0\)/.test(main), 'pid 非法或 DPI 探测实例都不起轮询');
-    assert.ok(/if \(hostIsGone\(HOST_PID\)\) exitForDeadHost\(\)/.test(main), '判定走纯函数，出口同一个');
-    assert.ok(/HOST_POLL_MS/.test(main), '间隔必须是命名常量（来自 host-liveness.js）');
+    assert.ok(/const hostPid = parseHostPid\(rawHostPid\);/.test(liveness), 'pid 经 parseHostPid 归一');
+    assert.ok(/!dpiProbe && hostPid > 0/.test(liveness), 'pid 非法或 DPI 探测实例都不起轮询');
+    assert.ok(/if \(hostIsGone\(hostPid\)\) exitForDeadHost\(\)/.test(liveness), '判定走纯函数，出口同一个');
+    assert.ok(/HOST_POLL_MS/.test(liveness), '间隔必须是命名常量（来自 host-liveness.js）');
   });
 
   test('守卫必须早于**任何一次写**（DPI 探测失败就会往 stderr 写）', () => {
-    const guardAt = main.indexOf("stream.on('error'");
+    const guardAt = main.indexOf('registerHostLiveness({');
     // DPI 探测已拆到 main-dpi.js：main.js 这边第一个可能写 stderr 的动作就是建它
     const firstWriteAt = main.indexOf('createDpi({');
-    assert.ok(guardAt > 0, '找不到管道守卫');
+    assert.ok(guardAt > 0, '找不到宿主存活守卫注册');
     assert.ok(firstWriteAt > 0, '找不到 DPI 工厂调用点（文件结构变了，请同步本断言）');
     assert.ok(guardAt < firstWriteAt, '管道守卫必须装在任何一次可能写之前');
   });
@@ -160,6 +163,7 @@ describe('守卫：main.js 的两条路必须都在位（helper 随包发行，�
       !/process\.on\('uncaughtException'/.test(main),
       '只治"管道断开"这一种，别把真实崩溃一起吞掉——那会让排障更困难',
     );
+    assert.ok(!/process\.on\('uncaughtException'/.test(liveness), '模块里同样不许加');
   });
 });
 

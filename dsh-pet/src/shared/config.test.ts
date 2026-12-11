@@ -119,6 +119,8 @@ describe('flattenConfigPets —— 成品 → 渲染列表的唯一填充点', (
     const host =
       readSource('../host/index.ts') +
       '\n' +
+      readSource('../host/routes/models.ts') +
+      '\n' +
       readSource('../host/routes/config/index.ts') +
       '\n' +
       readSource('../host/routes/config/save.ts') +
@@ -146,11 +148,18 @@ describe('flattenConfigPets —— 成品 → 渲染列表的唯一填充点', (
     //    调用方拿写接口的响应直接拍平，不自己拼字段，也不再补一次 GET（补拉的那一次可能拿到陈旧配置）。
     //    这条只能读源码：源码形态下包内默认配置不可达，写路径的成功态构造不出来
     //    （见 standalone/integration.test.ts 的「配置不可达」口径），属于登记在案的文本基线。
-    const returns = host.match(/okResult\(readAllConfig\((?:deps\.)?configPaths\)/g) ?? [];
+    // pet-display 与 pet-display/bulk 共用 commitDisplayWrites 这一个落盘出口（内部返回成品聚合），
+    // 所以直接 okResult(readAllConfig) 是 5 处，另两处端点经统一出口返回。
+    const directReturns = host.match(/okResult\(readAllConfig\((?:deps\.)?configPaths\)/g) ?? [];
     assert.equal(
-      returns.length,
-      6,
-      'GET / PUT / POST /config、POST /pet-display、POST /pet-display/bulk 与 POST /pet-config 都应返回成品聚合',
+      directReturns.length,
+      5,
+      'GET / PUT / POST /config、POST /pet-config 与 display 共用出口都应返回成品聚合',
+    );
+    assert.equal(
+      (host.match(/return commitDisplayWrites\(/g) ?? []).length,
+      2,
+      'pet-display 与 pet-display/bulk 都必须经统一出口返回成品聚合',
     );
     // 只扫 /config 那一段：动作端点（POST /balance 等）返回 { ok: true } 是对的（动作不带数据，
     // 数据只有 /state 一个出口），全文件扫描会把它们误判成"config 写接口返回了 ok:true"。
@@ -211,8 +220,9 @@ describe('flattenConfigPets —— 成品 → 渲染列表的唯一填充点', (
       /(^|[^.\w])physics\b/.test(saveBody[1]),
       '「保存」的请求体必须带上 physics（否则设置页改的物理参数不会落盘）',
     );
+    // 校验按职责拆到 host/config/save-payload.ts（save.ts 只做写盘）。
     assert.ok(
-      /physicsValid\(ph\)/.test(readSource('../host/config/save.ts')),
+      /physicsValid\(ph\)/.test(readSource('../host/config/save-payload.ts')),
       'saveUserConfig 必须用 physicsValid 校验 physics（与读取侧同一套规则）',
     );
     // ⑨ 模型选择（设置页「AI 模型」两个下拉框）必须真的提交：whisperModel / chatModel 若不在白名单里，
@@ -222,7 +232,7 @@ describe('flattenConfigPets —— 成品 → 渲染列表的唯一填充点', (
       /(^|[^.\w])whisperModel\b/.test(saveBody[1]) && /(^|[^.\w])chatModel\b/.test(saveBody[1]),
       '「保存」的请求体必须带上 whisperModel / chatModel（否则设置页选的模型不会落盘）',
     );
-    const hostConfig = readSource('../host/config/save.ts');
+    const hostConfig = readSource('../host/config/save-payload.ts');
     assert.ok(
       /modelSelectionValid\(wm\)/.test(hostConfig) && /modelSelectionValid\(cm\)/.test(hostConfig),
       'saveUserConfig 必须用 modelSelectionValid 校验 whisperModel / chatModel（与读取侧同一套规则）',

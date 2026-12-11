@@ -207,7 +207,8 @@ describe('显示视觉控制器', () => {
   });
 
   test('逐帧 bounds IPC 必须进入统一视觉控制器，显示层级轮询只发布遮挡区域', () => {
-    const ipc = readSource('../../runtime/electron-helper/main/ipc.js');
+    // 逐帧 bounds 的 IPC 接线已按职责拆到 pet-window-sync-ipc.js（ipc.js 只做注册）。
+    const ipc = readSource('../../runtime/electron-helper/main/pet-window-sync-ipc.js');
     const windows = readSource('../../runtime/electron-helper/main/windows.js');
     const priority = readSource('../../runtime/electron-helper/main/display-priority.js');
     assert.match(ipc, /petWindows\.updateWindowDisplayShape\(win, rect\)/);

@@ -222,7 +222,8 @@ describe('DSH Web 启动器', () => {
 
       const result = await second.open();
       assert.equal(spawnCount, 0);
-      assert.deepEqual(reopened, ['http://127.0.0.1:43123/#token=abc']);
+      // 状态文件只保存 origin（不落盘登录 token），复用打开时同样只有 origin。
+      assert.deepEqual(reopened, ['http://127.0.0.1:43123']);
       assert.equal(result.reused, true);
     } finally {
       rmSync(dir, { recursive: true, force: true });

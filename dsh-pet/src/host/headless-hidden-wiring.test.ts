@@ -26,9 +26,12 @@ describe('headless hidden wiring', () => {
   test('新模块已接入渲染页且后台节流开启', () => {
     assert.match(read('runtime/electron-helper/index.html'), /sprite\/headless-hidden\.js/);
     assert.match(read('runtime/electron-helper/main/windows.js'), /backgroundThrottling: true/);
-    assert.match(read('runtime/electron-helper/main/windows.js'), /setBackgroundThrottling\(hidden\)/);
+    // 可见性监听与节流切换按职责拆到 window-runtime-watchers.js。
+    assert.match(read('runtime/electron-helper/main/window-runtime-watchers.js'), /setBackgroundThrottling\(hidden\)/);
     assert.match(read('runtime/electron-helper/preload.js'), /onWindowVisibility/);
-    assert.match(read('runtime/electron-helper/renderer.js'), /s\.setPageHidden\(pageHidden\)/);
-    assert.match(read('runtime/electron-helper/renderer.js'), /__dshPetWindowHidden/);
+    assert.match(read('runtime/electron-helper/sprite/startup.js'), /sprite\.setPageHidden\(pageHidden\)/);
+    assert.match(read('runtime/electron-helper/events.js'), /s\.setPageHidden\(hidden\)/);
+    assert.match(read('runtime/electron-helper/renderer.js'), /visibility-transitions\.js/);
+    assert.match(read('runtime/electron-helper/visibility-transitions.js'), /__dshPetWindowHidden/);
   });
 });

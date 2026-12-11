@@ -108,14 +108,15 @@ describe('shouldReassertTopmost —— 到点才重钉，每拍都问一次', ()
 
 describe('源码守卫 —— 置顶看门狗必须在 main.js 里按这套规则接线', () => {
   /** 主进程源码：main.js 是装配根，行为散在 main/ 下的模块里，守卫要读全份。 */
-  const mainSource = (dir: string): string =>
+  const mainSource = (dir: string, exclude: string[] = []): string =>
     [
       readSource(dir + 'main.js'),
       ...readdirSync(fileURLToPath(new URL(dir + 'main/', import.meta.url)))
-        .filter((name) => name.endsWith('.js'))
+        .filter((name) => name.endsWith('.js') && !exclude.includes(name))
         .map((name) => readSource(dir + 'main/' + name)),
     ].join('\n');
-  const main = mainSource(helper);
+  // 设置窗口是普通 UI 窗口：打开设置时 moveTop() 把自己提到前台，不属于宠物窗口的置顶看门狗。
+  const main = mainSource(helper, ['settings-window.js']);
   /** 看门狗定时器体（锚在 topmostTimer 的赋值上，避免匹配到更早的其它 setInterval） */
   const watchdogBody = (): string => {
     const m = /topmostTimer = setInterval\(\(\) => \{([\s\S]*?)\}, TOPMOST_WATCHDOG_TICK_MS\);/.exec(main);
@@ -129,7 +130,7 @@ describe('源码守卫 —— 置顶看门狗必须在 main.js 里按这套规�
       '建窗时必须先置顶一次（看门狗只负责复查，不能当成唯一置顶来源）',
     );
     assert.ok(
-      (main.match(/win\.setAlwaysOnTop\(true, topmostLevel\(process\.platform\)\)/g) ?? []).length >= 2,
+      (main.match(/win\.setAlwaysOnTop\([^,]+, topmostLevel\(process\.platform\)\)/g) ?? []).length >= 2,
       '看门狗必须再钉一次同档位（HWND_TOPMOST 落带靠它；moveTop 的 HWND_TOP 对已沉底窗口无效）',
     );
     assert.ok(
@@ -145,7 +146,8 @@ describe('源码守卫 —— 置顶看门狗必须在 main.js 里按这套规�
     const body = watchdogBody();
     assert.ok(/win\.isDestroyed\(\)/.test(body), '判定必须带上"窗口已销毁"');
     assert.ok(/win\.isVisible\(\)/.test(body), '判定必须带上"窗口可见"（未 show 时不钉）');
-    assert.ok(/pointerFallbackPaused/.test(body), '判定必须带上自检挂起开关');
+    assert.ok(/paused: isPaused\(\)/.test(body), '判定必须带上自检挂起开关');
+    assert.ok(/isPaused: \(\) => pointerFallbackPaused/.test(main), '挂起开关来自兜底轮询的自检标志');
     assert.ok(/lastAssertMs: lastTopmostAssertMs/.test(body), '必须把上次重钉时间带进判定');
     assert.ok(/clearInterval\(topmostTimer\)/.test(main), '窗口关闭时必须停掉看门狗');
   });

@@ -163,18 +163,19 @@ describe('源码守卫 —— main-dpi.js 只接线，规则住在 dpi-lineariza
   });
 
   test('聚集选点遮罩复用真实 DPI 缩放，并换算缩放后的点击坐标', () => {
-    const ipc = readSource(helper + 'main/ipc.js');
-    assert.ok(/zoomFactor:\s*groupPickerScale/.test(ipc), '选点窗口必须设置页面 zoomFactor');
-    assert.ok(/clientX\s*\*\s*groupPickerScale/.test(ipc), '点击坐标必须从缩放后的 CSS 像素换算回工作区像素');
+    // 选点窗口逻辑已按职责拆到 main/group-picker.js（ipc.js 只做注册）。
+    const picker = readSource(helper + 'main/group-picker.js');
+    assert.ok(/zoomFactor:\s*pickerScale/.test(picker), '选点窗口必须设置页面 zoomFactor');
+    assert.ok(/clientX\s*\*\s*pickerScale/.test(picker), '点击坐标必须从缩放后的 CSS 像素换算回工作区像素');
   });
 
   test('跨屏选点时光标所有权同步，避免旧屏幕残留光标', () => {
-    const ipc = readSource(helper + 'main/ipc.js');
-    const picker = readSource(helper + 'group-picker.html');
+    const picker = readSource(helper + 'main/group-picker.js');
+    const page = readSource(helper + 'group-picker.html');
     const preload = readSource(helper + 'group-picker-preload.js');
     assert.ok(/pet:group-picker-hovered/.test(preload), '选点窗口必须在进入时声明光标所有权');
-    assert.ok(/pet:group-picker-hide-cursor/.test(ipc), '主进程必须通知其它选点窗口隐藏光标');
-    assert.ok(/onHideCursor\(hideCursor\)/.test(picker), '收到隐藏通知时页面必须立即移除残留光标');
+    assert.ok(/pet:group-picker-hide-cursor/.test(picker), '主进程必须通知其它选点窗口隐藏光标');
+    assert.ok(/onHideCursor\(hideCursor\)/.test(page), '收到隐藏通知时页面必须立即移除残留光标');
   });
 });
 

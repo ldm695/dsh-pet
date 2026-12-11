@@ -28,13 +28,23 @@ describe('DSH Web 目标解析', () => {
     );
   });
 
-  test('桌面/web 宿主可使用宿主站点地址', () => {
+  test('web 宿主可使用宿主站点地址', () => {
+    assert.equal(
+      resolveDshWebUrl({
+        openTarget: 'web',
+        env: { DSH_PET_SITE_URL: 'http://127.0.0.1:4000/#token=x' },
+      }),
+      'http://127.0.0.1:4000/#token=x',
+    );
+  });
+
+  test('桌面宿主不回退到桌宠站点（打开的是应用主窗口，不是网页）', () => {
     assert.equal(
       resolveDshWebUrl({
         openTarget: 'desktop',
         env: { DSH_PET_SITE_URL: 'http://127.0.0.1:4000/#token=x' },
       }),
-      'http://127.0.0.1:4000/#token=x',
+      null,
     );
   });
 });

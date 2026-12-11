@@ -260,7 +260,8 @@ describe('源码守卫 —— helper 的两个兜底必须在位', () => {
     [
       readSource(dir + 'main.js'),
       ...readdirSync(fileURLToPath(new URL(dir + 'main/', import.meta.url)))
-        .filter((name) => name.endsWith('.js'))
+        // 舞台窗口与聚集标记窗口各有自己的穿透出口（非每宠一窗），不在这场守卫的范围内。
+        .filter((name) => name.endsWith('.js') && name !== 'stage-windows.js' && name !== 'group-center-marker.js')
         .map((name) => readSource(dir + 'main/' + name)),
     ].join('\n');
   const main = mainSource(helper);
@@ -268,13 +269,15 @@ describe('源码守卫 —— helper 的两个兜底必须在位', () => {
   test('#55-1 兜底显示：ready-to-show 之外还要有"加载完成后仍未显示就 show"', () => {
     // 回调可能是单行 `() => win.showInactive()`，也可能多行（多行时先 keepOffTaskbar 再 show）：
     // 只约束"回调内部最终用 showInactive、不抢焦点"，不约束写法本身。
-    assert.ok(/once\('ready-to-show', \(\) => \{?[\s\S]*?win\.showInactive\(\)/.test(main), '显示不得抢其它应用焦点');
+    // 展示统一走 showPetWindow（内部用 showInactive，不抢焦点）：这里只约束 ready-to-show
+    // 回调最终走这个出口，不约束写法本身。
+    assert.ok(/once\('ready-to-show', \(\) => \{?[\s\S]*?showPetWindow\(win\)/.test(main), '显示不得抢其它应用焦点');
     assert.ok(
       /once\('did-finish-load'/.test(main),
       '必须有 did-finish-load 兜底（paintWhenInitiallyHidden:false 时 ready-to-show 永不触发）',
     );
     assert.ok(
-      /!win\.isDestroyed\(\) && !win\.isVisible\(\)\) win\.showInactive\(\)/.test(main),
+      /!win\.isDestroyed\(\) && !win\.isVisible\(\)\) \{[\s\S]*?showPetWindow\(win\)/.test(main),
       '兜底必须在"仍未显示"时才 show',
     );
   });
@@ -377,7 +380,7 @@ describe('守卫：渲染端的输入租约必须在位（helper 随包发行，
     );
     // 菜单被点外/Esc 关闭：走的是 mountContextMenu 的 onClose，不经 closeMenu
     assert.ok(
-      /onClose: \(\) => \{\s*this\.menuOpen = false;[\s\S]{0,200}?this\.syncInputBusy\(\)/.test(sprite),
+      /onClose: (?:async )?\(\) => \{\s*this\.menuOpen = false;[\s\S]{0,200}?this\.syncInputBusy\(\)/.test(sprite),
       '菜单 onClose（点外/Esc）必须上报——这条路径不经 closeMenu',
     );
     // 对话弹窗关闭

@@ -22,6 +22,12 @@ const stageBridgeSource = readFileSync(
   'utf8',
 );
 const motionSource = readFileSync(new URL('../../runtime/electron-helper/sprite/motion.js', import.meta.url), 'utf8');
+// stage-bridge.js 通过 window.DshPetStageMoveSeek.resolve 计算续播位置；该模块在 index.html 中先于
+// sprite/stage-bridge.js 加载，测试上下文也要一并提供。
+const stageMoveSeekSource = readFileSync(
+  new URL('../../runtime/electron-helper/stage-move-seek.js', import.meta.url),
+  'utf8',
+);
 
 interface FakeVideo {
   duration: number;
@@ -135,6 +141,7 @@ function createSprite(): {
     Math,
   };
   runInNewContext(headlessSource, context);
+  runInNewContext(stageMoveSeekSource, context);
   runInNewContext(stageBridgeSource, context);
   runInNewContext(motionSource, context);
   const sprite = new PetSprite() as unknown as SpriteInstance;

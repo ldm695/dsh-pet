@@ -55,6 +55,13 @@ function animateWindowOpacity(
   }
 
   const startedAt = Date.now();
+  // 先落一次当前透明度：动画的第一帧可能已经推进过，起点必须是确定值，
+  // 否则调用方读到的第一个写值取决于帧调度延迟。
+  try {
+    win.setOpacity(startOpacity);
+  } catch {
+    return Promise.resolve(false);
+  }
   return new Promise((resolve) => {
     const tick = () => {
       if (win.isDestroyed()) {
@@ -94,10 +101,7 @@ function animateWindowOpacity(
  * @param options - 测试可覆盖的平台、时长与继续判定。
  * @returns 窗口实际执行完淡出时为 true。
  */
-function fadeOutWindow(
-  win,
-  { platform = process.platform, durationMs = TRAY_HIDE_FADE_MS, shouldContinue } = {},
-) {
+function fadeOutWindow(win, { platform = process.platform, durationMs = TRAY_HIDE_FADE_MS, shouldContinue } = {}) {
   return animateWindowOpacity(win, {
     platform,
     durationMs,

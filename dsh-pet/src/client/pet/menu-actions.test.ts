@@ -78,10 +78,10 @@ describe('createMenuActions —— 点播动画', () => {
     assert.deepEqual(calls, ['stopMove', 'playOnce:idle1:pb-1']);
   });
 
-  test('移动动画：走位接管，不换视频源；点播如实回 failed/busy', () => {
+  test('移动动画：走位成功接管点播，不换视频源也不额外回执', () => {
     const { actions, calls } = harness();
     actions.run({ label: 'walk1', anim: 'walk1' } as MenuLeaf, 'pb-1');
-    assert.deepEqual(calls, ['report:pb-1:failed:busy'], '走位在跑，这段点播不可能真的播起来');
+    assert.deepEqual(calls, [], '走位已接管这次点播，不换视频源；回执由实际执行动画的一方负责');
   });
 
   test('移动动画 + 自播（无点播编号）：什么都不额外做', () => {

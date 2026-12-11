@@ -57,12 +57,16 @@ export const planMove = (o: {
   const targetY = o.cy + dy;
   const bodyHalf = o.halfW - side;
   const bodyHalfH = o.halfW * (9 / 16);
-  // 外边界按所有显示器的整体包围范围判定；单块屏之间的连接与空洞仍由 areas 并集处理。
+  // 外边界只用于没有屏列表的退化路径（单矩形视口假定从 (0,0) 起）。
+  // 给了 areas 时以外接矩形判边界会误伤原点为负的多屏布局（副屏可能伸到主屏上方），
+  // 由下面的四角落点判定负责可达性。
   const leftBound = o.margin + o.halfW - side;
   const rightBound = o.W - o.margin - o.halfW + side;
   const topBound = bodyHalfH;
   const bottomBound = o.H - bodyHalfH;
-  if (target < leftBound || target > rightBound || targetY < topBound || targetY > bottomBound) return null;
+  if (!o.areas || o.areas.length === 0) {
+    if (target < leftBound || target > rightBound || targetY < topBound || targetY > bottomBound) return null;
+  }
   if (o.areas && o.areas.length > 0) {
     // 落点身体四角各自必须落在工作区并集内；骑缝时四角可以分属不同屏。
     for (const x of [target - bodyHalf - o.margin, target + bodyHalf + o.margin]) {

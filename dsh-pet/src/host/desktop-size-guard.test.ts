@@ -46,8 +46,14 @@ describe('桌面窗口尺寸安全上限保护', () => {
       },
     });
     assert.deepEqual(specs, [
-      { id: 'main', size: 480, index: 0 },
-      { id: 'pet-2', size: MAX_DESKTOP_PET_SIZE, index: 1 },
+      { id: 'main', size: 480, index: 0, desktopFixedEnabled: false, desktopHorizontalOnly: false },
+      {
+        id: 'pet-2',
+        size: MAX_DESKTOP_PET_SIZE,
+        index: 1,
+        desktopFixedEnabled: false,
+        desktopHorizontalOnly: false,
+      },
     ]);
   });
 });

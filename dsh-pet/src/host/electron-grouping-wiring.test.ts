@@ -31,7 +31,8 @@ describe('Electron 聚集中心坐标接线', () => {
   });
 
   test('playback 直接复用 CSS 坐标 AREAS，禁止再次调用 toLocal', () => {
-    const source = readSource('../../runtime/electron-helper/sprite/playback.js');
+    // 选点与坐标换算已按职责拆到 sprite/grouping.js（playback.js 只负责调起）。
+    const source = readSource('../../runtime/electron-helper/sprite/grouping.js');
     assert.match(
       source,
       /const bounds = \(wanderArea \? \[wanderArea\] : AREAS\)\.map\(\(area\) => \(\{\s*x: area\.x,\s*y: area\.y,\s*width: area\.width,\s*height: area\.height,/,
@@ -40,7 +41,7 @@ describe('Electron 聚集中心坐标接线', () => {
   });
 
   test('桌面端读取持久化中心并把自动选点回报宿主', () => {
-    const playback = readSource('../../runtime/electron-helper/sprite/playback.js');
+    const playback = readSource('../../runtime/electron-helper/sprite/grouping.js');
     const renderer = readSource('../../runtime/electron-helper/renderer.js');
     const events = readSource('../../runtime/electron-helper/events.js');
     assert.match(playback, /storedCenter,/);

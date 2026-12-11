@@ -20,7 +20,7 @@ import { Writable } from 'node:stream';
 import { apply } from './index.ts';
 
 /** 工作状态快照（= S 里 sections.workStatus 的 data；ts 已由叶子 counter 取代，不再出现） */
-type Snapshot = { state: string | null; task: string | null };
+type Snapshot = { state: string | null; task: string | null; sessionId?: string | null };
 type Listener = (session: unknown, event: unknown) => void;
 /** 一个插件的测试实例：发事件 + 读快照 + 收尾 */
 type Harness = {
@@ -32,6 +32,7 @@ type Harness = {
 let dir = '';
 let savedHome: string | undefined;
 let savedElectron: string | undefined;
+let savedDebounce: string | undefined;
 /** 本文件建过的全部实例（after 里统一释放：apply() 现在会起常驻的余额周期定时器） */
 const harnesses: Harness[] = [];
 
@@ -123,7 +124,10 @@ before(() => {
   dir = mkdtempSync(join(tmpdir(), 'dsh-pet-workstatus-'));
   savedHome = process.env.DSH_HOME;
   savedElectron = process.env.DSH_PET_ELECTRON_PATH;
+  savedDebounce = process.env.DSH_PET_WORK_STATUS_DEBOUNCE_MS;
   process.env.DSH_HOME = join(dir, 'home');
+  // 关掉进行中档位切换的 800ms 防抖：本文件断言的是事件序列的终态，不是平滑窗口。
+  process.env.DSH_PET_WORK_STATUS_DEBOUNCE_MS = '0';
   // 命中一个已存在的文件：桌面 Helper 无论走哪条分支都不会真的下载/拉起
   process.env.DSH_PET_ELECTRON_PATH = process.execPath;
 });
@@ -136,6 +140,8 @@ after(() => {
   else process.env.DSH_HOME = savedHome;
   if (savedElectron === undefined) delete process.env.DSH_PET_ELECTRON_PATH;
   else process.env.DSH_PET_ELECTRON_PATH = savedElectron;
+  if (savedDebounce === undefined) delete process.env.DSH_PET_WORK_STATUS_DEBOUNCE_MS;
+  else process.env.DSH_PET_WORK_STATUS_DEBOUNCE_MS = savedDebounce;
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -182,11 +188,10 @@ describe('并行工具的详情与调用对应', () => {
     assert.match((await h.snapshot()).task ?? '', /active\.ts/, 'todo 不该盖掉仍在跑的详情');
     now += 6000;
     h.emit('s', TOOL_RESULT(7, 'read-A'));
-    assert.deepEqual(
-      await h.snapshot(),
-      { state: 'result', task: '最新清单', sessionId: 's' },
-      '全部结束后应回落到最新 todo',
-    );
+    const done = await h.snapshot();
+    assert.equal(done.state, 'result', '全部结束后应回落到 result 档');
+    assert.equal(done.task, '最新清单', '全部结束后应回落到最新 todo');
+    assert.equal(done.sessionId, 's');
   });
 
   test('最后开始的工具先完成时，立即显示另一项仍在执行的操作', async (t) => {
@@ -259,11 +264,10 @@ describe('并行工具的详情与调用对应', () => {
       h.emit('s', DETAILED_CALL(5, 'new', 'new.ts'));
       now += 6000;
       h.emit('s', TOOL_RESULT(6, 'new'));
-      assert.deepEqual(
-        await h.snapshot(),
-        { state: 'result', task: null, sessionId: 's' },
-        '上一轮未完成的条目不该被带到这一轮',
-      );
+      const snap = await h.snapshot();
+      assert.equal(snap.state, 'result', '上一轮未完成的条目不该被带到这一轮');
+      assert.equal(snap.task, null, '上一轮的详情不该残留');
+      assert.equal(snap.sessionId, 's');
     });
   }
 

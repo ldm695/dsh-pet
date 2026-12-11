@@ -5,12 +5,17 @@ import { runInNewContext } from 'node:vm';
 import { test } from 'node:test';
 
 const sprite = readFileSync(new URL('../../runtime/electron-helper/sprite.js', import.meta.url), 'utf8');
+// 点击音效已按职责拆分到 sprite/click-sound.js（index.html 中位于 sprite.js 之前）。
+const clickSound = readFileSync(
+  new URL('../../runtime/electron-helper/sprite/click-sound.js', import.meta.url),
+  'utf8',
+);
 
 function fixture(base: string, enabled: boolean | undefined = true, failure?: 'construct' | 'play' | 'reject') {
   let now = 1000;
   const sounds: Array<{ url: string; plays: number; currentTime: number; volume: number }> = [];
   const config: { clickSoundEnabled: boolean | undefined } = { clickSoundEnabled: enabled };
-  const controls = runInNewContext(sprite + '\n({ play: playClickSound })', {
+  const controls = runInNewContext(`${clickSound}\n${sprite}\n({ play: playClickSound })`, {
     BASE: base,
     ORIGIN: 'http://127.0.0.1:3080',
     config,

@@ -200,7 +200,7 @@ describe('createTray —— 旧 Fork 菜单结构', () => {
     await h.tray.refresh();
     data = h.opened[h.opened.length - 1]!;
     assert.equal(data.items[0]?.label, '打开工作台');
-    assert.equal(data.appName, 'DSH Desktop');
+    assert.equal(data.appName, 'DSH · Desktop');
     assert.equal(
       data.items.some((item) => item.action === 'quit'),
       false,

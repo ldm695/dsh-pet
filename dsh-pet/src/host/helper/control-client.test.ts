@@ -246,17 +246,17 @@ test('优先级切换贯通托盘菜单名称、入口和图标，并在 Standal
 
   await hub.listen();
   await clients[0]!.connect();
-  await waitFor(() => menus[menus.length - 1]?.appName === 'DSH Web');
+  await waitFor(() => menus[menus.length - 1]?.appName === 'DSH · Web');
   assert.equal(menus[menus.length - 1]?.iconPath, 'D:/web/icon.png');
   assert.equal(menus[menus.length - 1]?.items[0]?.label, '打开工作台');
 
   await clients[1]!.connect();
-  await waitFor(() => menus[menus.length - 1]?.appName === 'DSH Desktop');
+  await waitFor(() => menus[menus.length - 1]?.appName === 'DSH · Desktop');
   assert.equal(menus[menus.length - 1]?.iconPath, 'D:/desktop/icon.png');
   assert.equal(menus[menus.length - 1]?.items[0]?.label, '打开工作台');
 
   await clients[2]!.connect();
-  await waitFor(() => menus[menus.length - 1]?.appName === 'DSH Pet');
+  await waitFor(() => menus[menus.length - 1]?.appName === 'DSH Pet · Standalone');
   assert.equal(menus[menus.length - 1]?.iconPath, 'D:/standalone/icon.png');
   assert.equal(menus[menus.length - 1]?.items[0]?.label, '打开设置');
   assert.equal(
@@ -265,7 +265,7 @@ test('优先级切换贯通托盘菜单名称、入口和图标，并在 Standal
   );
 
   clients[2]!.stop();
-  await waitFor(() => menus[menus.length - 1]?.appName === 'DSH Desktop');
+  await waitFor(() => menus[menus.length - 1]?.appName === 'DSH · Desktop');
   assert.equal(menus[menus.length - 1]?.iconPath, 'D:/desktop/icon.png');
   assert.equal(menus[menus.length - 1]?.items[0]?.label, '打开工作台');
 });
